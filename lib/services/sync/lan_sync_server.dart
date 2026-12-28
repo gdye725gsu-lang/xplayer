@@ -12,32 +12,79 @@ class LanSyncServer {
   HttpServer? _server;
   BonsoirBroadcast? _broadcast;
   Timer? _autoStop;
+  Future<void>? _starting;
+  int _generation = 0;
   final ValueNotifier<bool> running = ValueNotifier(false);
   final ValueNotifier<int> remainingSec = ValueNotifier(0);
   int _port = 0;
   int get port => _port;
 
-  Future<void> start({Duration ttl = const Duration(minutes: 3)}) async {
-    if (running.value) return;
-    _server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
-    _port = _server!.port;
-    _server!.listen(_handle);
+  Future<void> start({Duration ttl = const Duration(minutes: 3)}) {
+    if (running.value) return Future.value();
+    return _starting ??= _doStart(ttl).whenComplete(() => _starting = null);
+  }
 
-    final service = BonsoirService(
-      name: await syncDeviceName(),
-      type: serviceType,
-      port: _port,
-    );
-    _broadcast = BonsoirBroadcast(service: service);
-    await _broadcast!.ready;
-    await _broadcast!.start();
+  Future<void> _doStart(Duration ttl) async {
+    if (running.value) return;
+    final gen = ++_generation;
+    final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    if (gen != _generation) {
+      await server.close(force: true);
+      return;
+    }
+    _server = server;
+    _port = server.port;
+    server.listen(_handle);
+
+    BonsoirBroadcast? broadcast;
+    try {
+      final deviceName = await syncDeviceName();
+      if (gen != _generation) {
+        await server.close(force: true);
+        if (identical(_server, server)) _server = null;
+        return;
+      }
+      final service = BonsoirService(
+        name: deviceName,
+        type: serviceType,
+        port: _port,
+      );
+      broadcast = BonsoirBroadcast(service: service);
+      await broadcast.ready;
+      if (gen != _generation) {
+        try {
+          await broadcast.stop();
+        } catch (_) {}
+        await server.close(force: true);
+        if (identical(_server, server)) _server = null;
+        return;
+      }
+      await broadcast.start();
+      if (gen != _generation) {
+        try {
+          await broadcast.stop();
+        } catch (_) {}
+        await server.close(force: true);
+        if (identical(_server, server)) _server = null;
+        return;
+      }
+      _broadcast = broadcast;
+    } catch (_) {
+      try {
+        await broadcast?.stop();
+      } catch (_) {}
+      await server.close(force: true);
+      if (identical(_server, server)) _server = null;
+      _port = 0;
+      rethrow;
+    }
 
     running.value = true;
     remainingSec.value = ttl.inSeconds;
     _autoStop?.cancel();
     _autoStop = Timer.periodic(const Duration(seconds: 1), (t) {
       remainingSec.value -= 1;
-      if (remainingSec.value <= 0) stop();
+      if (remainingSec.value <= 0) unawaited(stop());
     });
   }
 
@@ -60,17 +107,27 @@ class LanSyncServer {
   }
 
   Future<void> stop() async {
+    _generation++;
     _autoStop?.cancel();
     _autoStop = null;
-    try {
-      await _broadcast?.stop();
-    } catch (_) {}
+    final broadcast = _broadcast;
     _broadcast = null;
     try {
-      await _server?.close(force: true);
+      await broadcast?.stop();
     } catch (_) {}
+    final server = _server;
     _server = null;
+    _port = 0;
+    try {
+      await server?.close(force: true);
+    } catch (_) {}
     running.value = false;
     remainingSec.value = 0;
+  }
+
+  void dispose() {
+    unawaited(stop());
+    running.dispose();
+    remainingSec.dispose();
   }
 }

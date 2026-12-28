@@ -1,15 +1,18 @@
 public class TextureSWContext {
   public let pixelBuffer: CVPixelBuffer
 
-  init(size: CGSize) {
-    self.pixelBuffer = TextureSWContext.createPixelBuffer(size)
+  init?(size: CGSize) {
+    guard let buffer = TextureSWContext.createPixelBuffer(size) else {
+      return nil
+    }
+    self.pixelBuffer = buffer
   }
 
   deinit {
     TextureSWContext.disposePixelBuffer(pixelBuffer)
   }
 
-  private static func createPixelBuffer(_ size: CGSize) -> CVPixelBuffer {
+  private static func createPixelBuffer(_ size: CGSize) -> CVPixelBuffer? {
     let attrs =
       [
         kCVPixelBufferMetalCompatibilityKey: true
@@ -24,13 +27,15 @@ public class TextureSWContext {
       attrs,
       &pixelBuffer
     )
-    assert(cvret == kCVReturnSuccess, "CVPixelBufferCreate")
+    guard cvret == kCVReturnSuccess, let buffer = pixelBuffer else {
+      NSLog("TextureSWContext: CVPixelBufferCreate failed: \(cvret)")
+      return nil
+    }
 
-    return pixelBuffer!
+    return buffer
   }
 
   private static func disposePixelBuffer(_ pixelBuffer: CVPixelBuffer) {
-    // 'CVPixelBufferRelease' is unavailable: Core Foundation objects are
-    // automatically memory managed
+    // Core Foundation objects are automatically memory managed
   }
 }

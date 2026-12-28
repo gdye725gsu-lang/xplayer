@@ -37,12 +37,10 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
   }
 
   public func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
-    let textureContext = textureContexts.current
-    if textureContext == nil {
+    guard let textureContext = textureContexts.current else {
       return nil
     }
-
-    return Unmanaged.passRetained(textureContext!.pixelBuffer)
+    return Unmanaged.passRetained(textureContext.pixelBuffer)
   }
 
   private func initMPV() {
@@ -54,14 +52,16 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
       mpv_render_param(type: MPV_RENDER_PARAM_INVALID, data: nil),
     ]
 
-    MPVHelpers.checkError(
-      mpv_render_context_create(&renderContext, handle, &params)
-    )
+    let status = mpv_render_context_create(&renderContext, handle, &params)
+    guard MPVHelpers.checkError(status), let renderContext = renderContext else {
+      return
+    }
 
     mpv_render_context_set_update_callback(
       renderContext,
       { (ctx) in
-        let that = unsafeBitCast(ctx, to: TextureSW.self)
+        guard let ctx = ctx else { return }
+        let that = Unmanaged<TextureSW>.fromOpaque(ctx).takeUnretainedValue()
         DispatchQueue.main.async {
           that.updateCallback()
         }
@@ -71,8 +71,11 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
   }
 
   private func disposeMPV() {
-    mpv_render_context_set_update_callback(renderContext, nil, nil)
-    mpv_render_context_free(renderContext)
+    if let renderContext = renderContext {
+      mpv_render_context_set_update_callback(renderContext, nil, nil)
+      mpv_render_context_free(renderContext)
+      self.renderContext = nil
+    }
   }
 
   public func resize(_ size: CGSize) {
@@ -87,12 +90,9 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
   private func createPixelBuffer(_ size: CGSize) {
     disposePixelBuffer()
 
+    let contexts = (0..<3).compactMap { _ in TextureSWContext(size: size) }
     textureContexts.reinit(
-      objects: [
-        TextureSWContext(size: size),
-        TextureSWContext(size: size),
-        TextureSWContext(size: size),
-      ],
+      objects: contexts,
       skipCheckArgs: true
     )
   }
@@ -102,28 +102,30 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
   }
 
   public func render(_ size: CGSize) {
-    let textureContext = textureContexts.nextAvailable()
-    if textureContext == nil {
+    guard let renderContext = renderContext,
+          let textureContext = textureContexts.nextAvailable() else {
       return
     }
 
     CVPixelBufferLockBaseAddress(
-      textureContext!.pixelBuffer,
+      textureContext.pixelBuffer,
       CVPixelBufferLockFlags(rawValue: 0)
     )
     defer {
       CVPixelBufferUnlockBaseAddress(
-        textureContext!.pixelBuffer,
+        textureContext.pixelBuffer,
         CVPixelBufferLockFlags(rawValue: 0)
       )
     }
 
+    guard let buffer = CVPixelBufferGetBaseAddress(textureContext.pixelBuffer) else {
+      return
+    }
+
     var ssize: [Int32] = [Int32(size.width), Int32(size.height)]
     let format: String = "bgr0"
-    var pitch: Int = CVPixelBufferGetBytesPerRow(textureContext!.pixelBuffer)
-    let buffer = CVPixelBufferGetBaseAddress(textureContext!.pixelBuffer)
+    var pitch: Int = CVPixelBufferGetBytesPerRow(textureContext.pixelBuffer)
 
-    // pointers
     let ssizePtr = ssize.withUnsafeMutableBytes {
       $0.baseAddress?.assumingMemoryBound(to: Int32.self)
     }
@@ -131,7 +133,7 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
       mutating: (format as NSString).utf8String
     )
     let pitchPtr = withUnsafeMutablePointer(to: &pitch) { $0 }
-    let bufferPtr = buffer!.assumingMemoryBound(to: UInt8.self)
+    let bufferPtr = buffer.assumingMemoryBound(to: UInt8.self)
 
     var params: [mpv_render_param] = [
       mpv_render_param(type: MPV_RENDER_PARAM_SW_SIZE, data: ssizePtr),
@@ -143,6 +145,6 @@ public class TextureSW: NSObject, FlutterTexture, ResizableTextureProtocol {
 
     mpv_render_context_render(renderContext, &params)
 
-    textureContexts.pushAsReady(textureContext!)
+    textureContexts.pushAsReady(textureContext)
   }
 }

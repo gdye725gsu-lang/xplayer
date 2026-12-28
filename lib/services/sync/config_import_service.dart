@@ -65,27 +65,20 @@ class ConfigImportService {
     final favRepo = FavoritesRepository();
     final prefs = await SharedPreferences.getInstance();
 
-    // 播放列表(跳过本机文件路径与已存在 url;插入后补 epgUrl)
+    // 播放列表(跳过本机文件路径与已存在 url;单次事务批量写入并携带 epgUrl)
     final picked = selectedPlaylists(b, sel);
     final existingUrls = (await repo.getAllPlaylists())
         .map((p) => p.url)
         .toSet();
     final toAdd = playlistsToAdd(picked, existingUrls: existingUrls);
-    for (final p in toAdd) {
-      final inserted = await repo.insertPlaylist(
-        Playlist(name: p.name, url: p.url),
-      );
-      if (p.epgUrl != null && p.epgUrl!.isNotEmpty) {
-        await repo.updatePlaylist(
-          Playlist(
-            id: inserted.id,
-            name: p.name,
-            url: p.url,
-            epgUrl: p.epgUrl,
-          ),
-        );
-      }
-    }
+    await repo.insertPlaylistsBatch([
+      for (final p in toAdd)
+        Playlist(
+          name: p.name,
+          url: p.url,
+          epgUrl: (p.epgUrl != null && p.epgUrl!.isNotEmpty) ? p.epgUrl : null,
+        ),
+    ]);
     final plAdded = toAdd.length;
     final plSkipped = picked.length - toAdd.length;
 
@@ -98,7 +91,7 @@ class ConfigImportService {
       proxyApplied = true;
     }
 
-    // 收藏(同 id 跳过)
+    // 收藏(同 id 跳过;单次事务批量写入)
     final pickedFavs = b.favorites
         .where((f) => sel.favoriteIds.contains(f['id']))
         .toList();
@@ -106,11 +99,16 @@ class ConfigImportService {
         .map((c) => c.id)
         .toSet();
     final favToAdd = favoritesToAdd(pickedFavs, existingIds: existingFavIds);
+    final favChannels = <Channel>[];
     for (final f in favToAdd) {
-      final sources = List.from(
-        jsonDecode(f['source'] as String? ?? '[]'),
-      ).map((e) => Source.fromJson(e)).toList();
-      await favRepo.addFavorite(
+      final rawSources = jsonDecode(f['source'] as String? ?? '[]');
+      final sources = (rawSources is List)
+          ? rawSources
+              .whereType<Map>()
+              .map((e) => Source.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
+          : const <Source>[];
+      favChannels.add(
         Channel(
           id: f['id'] as String,
           name: f['name'] as String? ?? '',
@@ -119,6 +117,7 @@ class ConfigImportService {
         ),
       );
     }
+    await favRepo.addFavoritesBatch(favChannels);
     final favAdded = favToAdd.length;
     final favSkipped = pickedFavs.length - favToAdd.length;
 

@@ -66,11 +66,14 @@ class UpdateService {
 
       // 下载文件
       onProgress?.call(0.0, '准备下载...');
-      final uri = Uri.parse(downloadUrl);
-      final fileName = uri.pathSegments.last;
-      final versionMatch = RegExp(r'([0-9]+\.[0-9]+\.[0-9]+)').firstMatch(fileName);
+      final uri = Uri.tryParse(downloadUrl);
+      final fileName =
+          (uri != null && uri.pathSegments.isNotEmpty) ? uri.pathSegments.last : '';
+      final versionMatch =
+          RegExp(r'([0-9]+\.[0-9]+\.[0-9]+)').firstMatch(fileName);
       final version = versionMatch?.group(1) ?? 'latest';
 
+      if (!context.mounted) return UpdateResult.userCancelled();
       final downloadResult = await UpdateDownloader.downloadFile(
         context,
         downloadUrl,
@@ -93,7 +96,8 @@ class UpdateService {
             onProgress?.call(0.95, '启动安装程序...');
             await Future.delayed(const Duration(milliseconds: 300));
 
-            final installed = await UpdateInstaller.installApk(downloadResult.filePath!);
+            final installed =
+                await UpdateInstaller.installApk(downloadResult.filePath!);
 
             if (installed) {
               onProgress?.call(1.0, '安装程序已启动');
@@ -107,7 +111,6 @@ class UpdateService {
               return UpdateResult.installFailed('启动安装程序失败');
             }
           } else {
-            // 用户选择稍后安装
             return UpdateResult(
               hasUpdate: true,
               success: true,
@@ -120,7 +123,6 @@ class UpdateService {
 
       return downloadResult;
     } catch (e) {
-      print('[UpdateService] 下载更新失败: $e');
       onProgress?.call(0.0, '');
       return UpdateResult.downloadFailed('$e');
     }
@@ -130,36 +132,37 @@ class UpdateService {
   static Future<bool> _showPermissionDeniedDialog(BuildContext context) async {
     final localizations = AppLocalizations.of(context)!;
     return await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: const Color.fromRGBO(34, 34, 34, 1),
-          title: Text(
-            localizations.permissionDenied,
-            style: const TextStyle(color: Colors.white),
-          ),
-          content: Text(
-            localizations.permissionDeniedMessage,
-            style: const TextStyle(color: Colors.white),
-          ),
-          actionsOverflowButtonSpacing: 8,
-          actions: [
-            XTextButton(
-              text: localizations.cancel,
-              size: XTextButtonSize.flexible,
-              onPressed: () => Navigator.of(context).pop(false),
-            ),
-            const SizedBox(width: 8),
-            XTextButton(
-              text: localizations.goToSettings,
-              size: XTextButtonSize.flexible,
-              type: XTextButtonType.primary,
-              onPressed: () => Navigator.of(context).pop(true),
-            ),
-          ],
-        );
-      },
-    ) ?? false;
+          context: context,
+          builder: (BuildContext context) {
+            return AlertDialog(
+              backgroundColor: const Color.fromRGBO(34, 34, 34, 1),
+              title: Text(
+                localizations.permissionDenied,
+                style: const TextStyle(color: Colors.white),
+              ),
+              content: Text(
+                localizations.permissionDeniedMessage,
+                style: const TextStyle(color: Colors.white),
+              ),
+              actionsOverflowButtonSpacing: 8,
+              actions: [
+                XTextButton(
+                  text: localizations.cancel,
+                  size: XTextButtonSize.flexible,
+                  onPressed: () => Navigator.of(context).pop(false),
+                ),
+                const SizedBox(width: 8),
+                XTextButton(
+                  text: localizations.goToSettings,
+                  size: XTextButtonSize.flexible,
+                  type: XTextButtonType.primary,
+                  onPressed: () => Navigator.of(context).pop(true),
+                ),
+              ],
+            );
+          },
+        ) ??
+        false;
   }
 
   /// 显示缓存文件对话框
@@ -253,7 +256,6 @@ class UpdateService {
   static Future<void> checkUpdateWithUI(BuildContext context) async {
     final localizations = AppLocalizations.of(context)!;
 
-    // 显示检查中提示
     showToast(localizations.checkingUpdate);
 
     try {
@@ -262,32 +264,24 @@ class UpdateService {
       if (!context.mounted) return;
 
       if (!checkResult.hasUpdate) {
-        // 没有更新
         showToast(checkResult.message ?? localizations.alreadyLatestVersion);
         return;
       }
 
-      // 发现有新版本，显示确认对话框
       final shouldDownload = await _showUpdateDialog(
         context,
         version: checkResult.version ?? 'unknown',
         releaseNotes: checkResult.releaseNotes ?? '',
-        downloadUrl: checkResult.downloadUrl ?? '',
       );
 
       if (!shouldDownload || !context.mounted) {
         return;
       }
 
-      // Android平台：本地下载并安装
-      if (Platform.isAndroid) {
+      if (Platform.isAndroid && (checkResult.downloadUrl?.isNotEmpty ?? false)) {
         final result = await downloadAndInstall(
           context,
           checkResult.downloadUrl!,
-          onProgress: (progress, status) {
-            // 可以在这里更新UI显示进度
-            print('[UpdateService] Progress: ${(progress * 100).toInt()}% - $status');
-          },
         );
 
         if (context.mounted && !result.success && result.message != null) {
@@ -296,7 +290,6 @@ class UpdateService {
           }
         }
       } else {
-        // 其他平台：打开GitHub Release页面
         await _openReleasePageForCurrentPlatform();
       }
     } catch (e) {
@@ -312,7 +305,6 @@ class UpdateService {
     BuildContext context, {
     required String version,
     required String releaseNotes,
-    required String downloadUrl,
   }) async {
     final localizations = AppLocalizations.of(context)!;
     return await showDialog<bool>(
@@ -339,7 +331,9 @@ class UpdateService {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      releaseNotes.isNotEmpty ? releaseNotes : localizations.noReleaseNotes,
+                      releaseNotes.isNotEmpty
+                          ? releaseNotes
+                          : localizations.noReleaseNotes,
                       style: const TextStyle(
                         fontSize: 14,
                         color: Colors.white,
@@ -393,15 +387,5 @@ class UpdateService {
     } catch (e) {
       showToast('打开Release页面失败: $e');
     }
-  }
-
-  /// 获取缓存的安装包路径
-  static Future<String?> getCachedFilePath() async {
-    return UpdateCache.getCachedFilePath();
-  }
-
-  /// 清理缓存
-  static Future<void> clearCache() async {
-    return UpdateCache.clearCache();
   }
 }

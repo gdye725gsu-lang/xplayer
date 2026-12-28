@@ -2,117 +2,119 @@ import 'package:intl/intl.dart';
 import 'package:xplayer/data/models/programme_model.dart';
 
 class PlaylistUtil {
-  // 查找指定频道和时间点的单个节目
-  static List<Programme> findProgramme(
-      List<Programme> programmes, String channel) {
-    return programmes
-        .where((programme) =>
-            programme.channel.toLowerCase() == channel.toLowerCase())
-        .toList();
+  static final RegExp _xmltvDateRegex = RegExp(
+    r'^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\s*([+-]\d{4}|Z)?\s*$',
+  );
+
+  static final List<DateFormat> _fallbackFormats = [
+    DateFormat('yyyyMMddHHmmss'),
+    DateFormat('yyyy-MM-dd HH:mm:ss'),
+    DateFormat('yyyy/MM/dd HH:mm:ss'),
+    DateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ"),
+    DateFormat("yyyy-MM-dd'T'HH:mm:ssZ"),
+    DateFormat("yyyy-MM-dd'T'HH:mm:ss"),
+  ];
+
+  /// 在已按 `start` 升序排列的单频道节目列表中二分查找当前与下一节目（O(log M)）。
+  static (
+    int currentIndex,
+    Programme? currentProgramme,
+    Programme? nextProgramme,
+  ) findCurrentAndNextFromSorted(
+    List<Programme> sortedChannelProgrammes, [
+    DateTime? now,
+  ]) {
+    if (sortedChannelProgrammes.isEmpty) return (-1, null, null);
+    final currentTime = now ?? DateTime.now();
+
+    // 找到第一个 start > currentTime 的位置 upper
+    var lo = 0;
+    var hi = sortedChannelProgrammes.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (sortedChannelProgrammes[mid].start.isAfter(currentTime)) {
+        hi = mid;
+      } else {
+        lo = mid + 1;
+      }
+    }
+
+    int currentIndex = -1;
+    Programme? currentProgramme;
+    // start <= currentTime 的最后一个节目最可能是当前节目；兼容重叠节目向前检查最多几项
+    for (int i = lo - 1; i >= 0 && i >= lo - 4; i--) {
+      final candidate = sortedChannelProgrammes[i];
+      if (!currentTime.isBefore(candidate.start) &&
+          currentTime.isBefore(candidate.stop)) {
+        currentIndex = i;
+        currentProgramme = candidate;
+        break;
+      }
+    }
+    final nextProgramme =
+        lo < sortedChannelProgrammes.length ? sortedChannelProgrammes[lo] : null;
+    return (currentIndex, currentProgramme, nextProgramme);
   }
 
   // 查找当前时间点的节目和下一个节目
   static (
     int currentIndex,
     Programme? currentProgramme,
-    Programme? nextProgramme
-  ) findCurrentAndNextProgramme(List<Programme> programmes, String? channel,
-      [DateTime? now]) {
-// 使用当前时间或指定的时间点
-    if (channel == null) return (-1, null, null);
+    Programme? nextProgramme,
+  ) findCurrentAndNextProgramme(
+    List<Programme> programmes,
+    String? channel, [
+    DateTime? now,
+  ]) {
+    if (channel == null || channel.isEmpty) return (-1, null, null);
 
-    final currentTime = now ?? DateTime.now();
-
-    // 筛选出特定频道的节目并按开始时间排序
+    final target = channel.toLowerCase();
     final channelProgrammes = programmes
-        .where((programme) =>
-            programme.channel.toLowerCase() == channel.toLowerCase())
+        .where((programme) => programme.channel.toLowerCase() == target)
         .toList()
       ..sort((a, b) => a.start.compareTo(b.start));
 
-    int currentIndex = -1;
-    Programme? currentProgramme;
-    Programme? nextProgramme;
-
-    for (int i = 0; i < channelProgrammes.length; i++) {
-      final programme = channelProgrammes[i];
-      if (programme.start.isBefore(currentTime) &&
-          programme.stop.isAfter(currentTime)) {
-        currentProgramme = programme;
-        currentIndex = i;
-      } else if (programme.start.isAfter(currentTime)) {
-        nextProgramme = programme;
-        break; // 找到下一个节目后可以停止循环
-      }
-    }
-
-    // Logger.debug(
-    //     '当前时间:${currentTime.toString()},当前节目:${currentProgramme?.title},下个节目:${nextProgramme?.title}');
-
-    return (currentIndex, currentProgramme, nextProgramme);
+    return findCurrentAndNextFromSorted(channelProgrammes, now);
   }
 
   static DateTime parseCustomDateTime(String dateString) {
-    // 正则表达式匹配 yyyyMMddHHmmss[±HHmm] 格式的日期时间字符串
-    final regex = RegExp(
-        r'^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\s*([+-]\d{4})?\s*$');
-    final match = regex.firstMatch(dateString);
+    final trimmed = dateString.trim();
+    if (trimmed.isEmpty) return DateTime.utc(1970, 1, 1);
 
+    final match = _xmltvDateRegex.firstMatch(trimmed);
     if (match != null) {
-      // 提取年、月、日、时、分、秒及时区偏移量
       final year = int.parse(match.group(1)!);
       final month = int.parse(match.group(2)!);
       final day = int.parse(match.group(3)!);
       final hour = int.parse(match.group(4)!);
       final minute = int.parse(match.group(5)!);
       final second = int.parse(match.group(6)!);
-      final timeZoneOffsetStr = match.group(7);
+      final tz = match.group(7);
 
-      // 如果有时区偏移量，则解析并应用
-      int? timeZoneOffset;
-      if (timeZoneOffsetStr != null) {
-        final sign = timeZoneOffsetStr.startsWith('+') ? 1 : -1;
-        final hours = int.parse(timeZoneOffsetStr.substring(1, 3));
-        final minutes = int.parse(timeZoneOffsetStr.substring(3, 5));
-        timeZoneOffset =
-            Duration(hours: sign * hours, minutes: sign * minutes).inMinutes;
+      if (tz == null || tz.isEmpty) {
+        // 无时区后缀时按本地时间解析，避免 toLocal() 产生时区二次偏移
+        return DateTime(year, month, day, hour, minute, second);
       }
-
-      // 创建 DateTime 对象，如果有偏移量则调整为 UTC 时间
-      DateTime dateTime = DateTime.utc(year, month, day, hour, minute, second);
-      if (timeZoneOffset != null) {
-        dateTime = dateTime.subtract(Duration(minutes: timeZoneOffset));
+      if (tz == 'Z') {
+        return DateTime.utc(year, month, day, hour, minute, second);
       }
-
-      // Logger.debug('$dateString=== ${dateTime.toLocal()}');
-
-      return dateTime;
-    } else {
-      // 预定义多个常见的日期时间格式
-      final formats = [
-        DateFormat("yyyyMMddHHmmss"),
-        DateFormat("yyyy-MM-dd HH:mm:ss"),
-        DateFormat("yyyy/MM/dd HH:mm:ss"),
-        DateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ"), // ISO 8601 with timezone
-        DateFormat("yyyy-MM-dd'T'HH:mm:ssZ"), // ISO 8601 UTC
-        DateFormat("yyyy-MM-dd'T'HH:mm:ss"), // ISO 8601 local time
-        // 添加更多格式...
-      ];
-
-      // 尝试使用预定义的格式进行解析
-      for (final format in formats) {
-        try {
-          return format.parse(dateString, true); // 设置 isLenient 为 true 可以更宽松地解析
-        } catch (_) {}
-      }
-
-      // 如果所有预定义格式都失败，尝试使用 DateTime.parse 进行解析
-      try {
-        return DateTime.parse(dateString);
-      } catch (_) {}
-
-      // 如果所有方法都失败，返回一个非常远的日期时间
-      return DateTime.utc(1970, 1, 1);
+      final sign = tz.codeUnitAt(0) == 0x2B /* '+' */ ? 1 : -1;
+      final hours = int.parse(tz.substring(1, 3));
+      final minutes = int.parse(tz.substring(3, 5));
+      final offsetMinutes = sign * (hours * 60 + minutes);
+      return DateTime.utc(year, month, day, hour, minute, second)
+          .subtract(Duration(minutes: offsetMinutes));
     }
+
+    final iso = DateTime.tryParse(trimmed);
+    if (iso != null) return iso;
+
+    for (final format in _fallbackFormats) {
+      try {
+        return format.parseLoose(trimmed);
+      } catch (_) {}
+    }
+
+    return DateTime.utc(1970, 1, 1);
   }
 }

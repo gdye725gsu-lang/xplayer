@@ -164,6 +164,7 @@ class ProMembership extends ChangeNotifier with WidgetsBindingObserver {
   bool ready = false;
   bool busy = false;
   bool stateFailed = false;
+  bool _started = false;
   bool _disposed = false;
   Timer? _expiry;
   int _stateRequest = 0;
@@ -175,6 +176,8 @@ class ProMembership extends ChangeNotifier with WidgetsBindingObserver {
   bool get subscribed => active.any((key) => key != ProPlan.lifetime.productId);
 
   void start() {
+    if (_started || _disposed) return;
+    _started = true;
     if (!storeBuild) {
       ready = true;
       return;
@@ -194,28 +197,34 @@ class ProMembership extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  void _applyStateMap(Map<dynamic, dynamic> data) {
+    supported = data['supported'] == true;
+    final rawActive = data['active'];
+    active = rawActive is List
+        ? rawActive.map((e) => e.toString()).toSet()
+        : <String>{};
+    legacyLan = data['legacyLan'] == true;
+    stateFailed = false;
+    _expiry?.cancel();
+    final until = (data['expires'] as num?)?.toInt();
+    if (until != null) {
+      final ms = until - DateTime.now().millisecondsSinceEpoch;
+      // A signed billing-grace entitlement can outlive the original period.
+      _expiry = Timer(
+        ms > 0 ? Duration(milliseconds: ms + 250) : const Duration(minutes: 1),
+        refresh,
+      );
+    }
+    ready = true;
+  }
+
   Future<void> refresh() async {
-    if (!storeBuild) return;
+    if (!storeBuild || _disposed) return;
     final request = ++_stateRequest;
     try {
       final data = await _channel.invokeMapMethod<String, dynamic>('state');
       if (_disposed || request != _stateRequest || data == null) return;
-      supported = data['supported'] == true;
-      active = Set<String>.from(data['active'] as List);
-      legacyLan = data['legacyLan'] == true;
-      stateFailed = false;
-      _expiry?.cancel();
-      final until = data['expires'] as int?;
-      if (until != null) {
-        final ms = until - DateTime.now().millisecondsSinceEpoch;
-        // A signed billing-grace entitlement can outlive the original period.
-        _expiry = Timer(
-          ms > 0
-              ? Duration(milliseconds: ms + 250)
-              : const Duration(minutes: 1),
-          refresh,
-        );
-      }
+      _applyStateMap(data);
     } on PlatformException {
       if (request == _stateRequest) stateFailed = true;
     } finally {
@@ -227,7 +236,7 @@ class ProMembership extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> loadPrices() async {
-    if (!storeBuild) return;
+    if (!storeBuild || _disposed) return;
     final request = ++_priceRequest;
     Map<String, String> next;
     try {
@@ -242,7 +251,8 @@ class ProMembership extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<String> buy(ProPlan plan) async {
-    if (busy ||
+    if (!storeBuild ||
+        busy ||
         !ready ||
         stateFailed ||
         lifetime ||
@@ -267,12 +277,18 @@ class ProMembership extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<String> restore() async {
-    if (busy) return 'unavailable';
+    if (!storeBuild || busy) return 'unavailable';
     busy = true;
     notifyListeners();
     try {
-      await _channel.invokeMethod('restore');
-      await refresh();
+      final restored = await _channel.invokeMethod<dynamic>('restore');
+      if (_disposed) return 'unavailable';
+      if (restored is Map && restored.containsKey('active')) {
+        ++_stateRequest; // Supersede any stale in-flight state request.
+        _applyStateMap(restored);
+      } else {
+        await refresh();
+      }
       if (stateFailed) return 'store_error';
       return active.isEmpty ? 'nothing' : 'restored';
     } on PlatformException catch (e) {
@@ -289,7 +305,7 @@ class ProMembership extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     _disposed = true;
     _expiry?.cancel();
-    if (storeBuild) {
+    if (_started && storeBuild) {
       WidgetsBinding.instance.removeObserver(this);
       _channel.setMethodCallHandler(null);
     }

@@ -167,8 +167,8 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
   }
 
   public func render(_ size: CGSize) {
-    let textureContext = textureContexts.nextAvailable()
-    if textureContext == nil {
+    guard let renderContext = renderContext,
+          let textureContext = textureContexts.nextAvailable() else {
       return
     }
 
@@ -178,13 +178,13 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
       CGLSetCurrentContext(nil)
     }
 
-    glBindFramebuffer(GLenum(GL_FRAMEBUFFER), textureContext!.frameBuffer)
+    glBindFramebuffer(GLenum(GL_FRAMEBUFFER), textureContext.frameBuffer)
     defer {
       glBindFramebuffer(GLenum(GL_FRAMEBUFFER), 0)
     }
 
     var fbo = mpv_opengl_fbo(
-      fbo: Int32(textureContext!.frameBuffer),
+      fbo: Int32(textureContext.frameBuffer),
       w: Int32(size.width),
       h: Int32(size.height),
       internal_format: 0
@@ -199,13 +199,14 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
 
     glFlush()
 
-    textureContexts.pushAsReady(textureContext!)
+    textureContexts.pushAsReady(textureContext)
   }
 
   static private func getProcAddress(
     _ ctx: UnsafeMutableRawPointer?,
     _ name: UnsafePointer<Int8>?
   ) -> UnsafeMutableRawPointer? {
+    guard let name = name else { return nil }
     let symbol: CFString = CFStringCreateWithCString(
       kCFAllocatorDefault,
       name,

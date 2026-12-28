@@ -1,22 +1,28 @@
-// lib/providers/locale_provider.dart
-
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class LocaleProvider with ChangeNotifier {
-  Locale _locale = const Locale('en', '');
+  Locale _locale = const Locale('en');
 
   Locale get locale => _locale;
 
+  static Locale _normalize(Locale locale) {
+    final cc = locale.countryCode;
+    return (cc == null || cc.isEmpty)
+        ? Locale(locale.languageCode)
+        : Locale(locale.languageCode, cc);
+  }
+
   Future<void> setLocale(Locale newLocale) async {
-    if (_locale == newLocale) return;
+    final normalized = _normalize(newLocale);
+    if (_locale == normalized) return;
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('language_code', newLocale.languageCode);
-    await prefs.setString('country_code', newLocale.countryCode ?? '');
+    await prefs.setString('language_code', normalized.languageCode);
+    await prefs.setString('country_code', normalized.countryCode ?? '');
 
-    _locale = newLocale;
-    notifyListeners(); // 确保这行代码被执行
+    _locale = normalized;
+    notifyListeners();
   }
 
   Future<void> loadLocale() async {
@@ -24,8 +30,9 @@ class LocaleProvider with ChangeNotifier {
     final languageCode = prefs.getString('language_code') ?? 'en';
     final countryCode = prefs.getString('country_code') ?? '';
 
-    // 设置默认语言为中文
-    _locale = Locale(languageCode, countryCode);
+    _locale = countryCode.isEmpty
+        ? Locale(languageCode)
+        : Locale(languageCode, countryCode);
     notifyListeners();
   }
 }

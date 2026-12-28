@@ -25,6 +25,11 @@ on:
         required: false
         default: true
         type: boolean
+      run_quality_gate:
+        description: "手动运行时是否一并执行完整模拟器解码门禁（tag 推送始终强制执行，手动默认 false）"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -35,6 +40,7 @@ env:
 jobs:
   player-quality:
     name: Player package release gate
+    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.run_quality_gate == 'true' }}
     uses: ./.github/workflows/playback-compatibility.yml
     with:
       suite: full
@@ -51,6 +57,8 @@ jobs:
       - name: Prepare release metadata
         id: meta
         shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag_name || '' }}
         run: |
           set -euo pipefail
           IS_TAG="false"
@@ -60,7 +68,6 @@ jobs:
             TAG_NAME="${GITHUB_REF#refs/tags/}"
           fi
           if [[ -z "$TAG_NAME" ]]; then
-            INPUT_TAG="${{ github.event.inputs.tag_name || '' }}"
             if [[ -n "$INPUT_TAG" ]]; then
               TAG_NAME="$INPUT_TAG"
             else
@@ -93,14 +100,16 @@ jobs:
           cache: true
 
       - name: Update pubspec.yaml version
+        env:
+          VERSION: ${{ steps.meta.outputs.tag_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          VERSION='${{ steps.meta.outputs.tag_name }}'
-          echo "Updating pubspec.yaml version to: $VERSION"
-          # 去掉 v 前缀
+          set -euo pipefail
+          echo "Updating pubspec.yaml version from tag: $VERSION"
           CLEAN_VERSION=${VERSION#v}
-          # 使用 GitHub run number 作为构建号
-          BUILD_NUMBER=${{ github.run_number }}
-          # 更新 pubspec.yaml
+          if [[ ! "$CLEAN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            CLEAN_VERSION=$(awk '/^version:/ { sub(/\+.*/, "", $2); print $2; exit }' pubspec.yaml)
+          fi
           sed -i "s/^version: .*/version: ${CLEAN_VERSION}+${BUILD_NUMBER}/" pubspec.yaml
           echo "Updated version in pubspec.yaml:"
           grep "^version:" pubspec.yaml
@@ -180,6 +189,8 @@ jobs:
       - name: Prepare release metadata
         id: meta
         shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag_name || '' }}
         run: |
           set -euo pipefail
           IS_TAG="false"
@@ -189,7 +200,6 @@ jobs:
             TAG_NAME="${GITHUB_REF#refs/tags/}"
           fi
           if [[ -z "$TAG_NAME" ]]; then
-            INPUT_TAG="${{ github.event.inputs.tag_name || '' }}"
             if [[ -n "$INPUT_TAG" ]]; then
               TAG_NAME="$INPUT_TAG"
             else
@@ -211,11 +221,16 @@ jobs:
 
       - name: Update pubspec.yaml version
         shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.tag_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          VERSION='${{ steps.meta.outputs.tag_name }}'
-          echo "Updating pubspec.yaml version to: $VERSION"
+          set -euo pipefail
+          echo "Updating pubspec.yaml version from tag: $VERSION"
           CLEAN_VERSION=${VERSION#v}
-          BUILD_NUMBER=${{ github.run_number }}
+          if [[ ! "$CLEAN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            CLEAN_VERSION=$(awk '/^version:/ { sub(/\+.*/, "", $2); print $2; exit }' pubspec.yaml)
+          fi
           sed -i "s/^version: .*/version: ${CLEAN_VERSION}+${BUILD_NUMBER}/" pubspec.yaml
           echo "Updated version in pubspec.yaml:"
           grep "^version:" pubspec.yaml
@@ -229,10 +244,11 @@ jobs:
       - name: Resolve installer version
         id: winver
         shell: bash
+        env:
+          RAW_VERSION: ${{ steps.meta.outputs.tag_name }}
         run: |
           set -euo pipefail
-          V='${{ steps.meta.outputs.tag_name }}'
-          V=${V#v}
+          V=${RAW_VERSION#v}
           # Inno Setup AppVersion / file name need a clean x.y.z; fall back for manual-* tags.
           if [[ ! "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then V="1.0.0"; fi
           echo "version=$V" >> $GITHUB_OUTPUT
@@ -294,6 +310,8 @@ jobs:
       - name: Prepare release metadata
         id: meta
         shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag_name || '' }}
         run: |
           set -euo pipefail
           IS_TAG="false"
@@ -303,7 +321,6 @@ jobs:
             TAG_NAME="${GITHUB_REF#refs/tags/}"
           fi
           if [[ -z "$TAG_NAME" ]]; then
-            INPUT_TAG="${{ github.event.inputs.tag_name || '' }}"
             if [[ -n "$INPUT_TAG" ]]; then
               TAG_NAME="$INPUT_TAG"
             else
@@ -324,11 +341,16 @@ jobs:
         run: flutter config --enable-macos-desktop
 
       - name: Update pubspec.yaml version
+        env:
+          VERSION: ${{ steps.meta.outputs.tag_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          VERSION='${{ steps.meta.outputs.tag_name }}'
-          echo "Updating pubspec.yaml version to: $VERSION"
+          set -euo pipefail
+          echo "Updating pubspec.yaml version from tag: $VERSION"
           CLEAN_VERSION=${VERSION#v}
-          BUILD_NUMBER=${{ github.run_number }}
+          if [[ ! "$CLEAN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            CLEAN_VERSION=$(awk '/^version:/ { sub(/\+.*/, "", $2); print $2; exit }' pubspec.yaml)
+          fi
           sed -i "" "s/^version: .*/version: ${CLEAN_VERSION}+${BUILD_NUMBER}/" pubspec.yaml
           echo "Updated version in pubspec.yaml:"
           grep "^version:" pubspec.yaml
@@ -383,6 +405,8 @@ jobs:
       - name: Prepare release metadata
         id: meta
         shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag_name || '' }}
         run: |
           set -euo pipefail
           TAG_NAME=""
@@ -390,7 +414,6 @@ jobs:
             TAG_NAME="${GITHUB_REF#refs/tags/}"
           fi
           if [[ -z "$TAG_NAME" ]]; then
-            INPUT_TAG="${{ github.event.inputs.tag_name || '' }}"
             if [[ -n "$INPUT_TAG" ]]; then TAG_NAME="$INPUT_TAG"; else TAG_NAME="manual-$(echo "${GITHUB_SHA}" | cut -c1-7)"; fi
           fi
           echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
@@ -408,15 +431,21 @@ jobs:
           channel: "stable"
           cache: true
 
+      - name: Update pubspec.yaml version
+        env:
+          VERSION: ${{ steps.meta.outputs.tag_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          CLEAN_VERSION=${VERSION#v}
+          if [[ ! "$CLEAN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            CLEAN_VERSION=$(awk '/^version:/ { sub(/\+.*/, "", $2); print $2; exit }' pubspec.yaml)
+          fi
+          sed -i "" "s/^version: .*/version: ${CLEAN_VERSION}+${BUILD_NUMBER}/" pubspec.yaml
+          grep "^version:" pubspec.yaml
+
       - name: Flutter pub get
         run: flutter pub get
-
-      - name: Update pubspec.yaml version
-        run: |
-          VERSION='${{ steps.meta.outputs.tag_name }}'
-          CLEAN_VERSION=${VERSION#v}
-          sed -i "" "s/^version: .*/version: ${CLEAN_VERSION}+${{ github.run_number }}/" pubspec.yaml
-          grep "^version:" pubspec.yaml
 
       - name: Import certificates + provisioning profile
         env:
@@ -531,6 +560,8 @@ jobs:
       - name: Prepare release metadata
         id: meta
         shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag_name || '' }}
         run: |
           set -euo pipefail
           TAG_NAME=""
@@ -538,7 +569,6 @@ jobs:
             TAG_NAME="${GITHUB_REF#refs/tags/}"
           fi
           if [[ -z "$TAG_NAME" ]]; then
-            INPUT_TAG="${{ github.event.inputs.tag_name || '' }}"
             if [[ -n "$INPUT_TAG" ]]; then
               TAG_NAME="$INPUT_TAG"
             else
@@ -572,16 +602,21 @@ jobs:
           channel: "stable"
           cache: true
 
-      - name: Flutter pub get
-        run: flutter pub get
-
       - name: Update pubspec.yaml version
+        env:
+          VERSION: ${{ steps.meta.outputs.tag_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          VERSION='${{ steps.meta.outputs.tag_name }}'
+          set -euo pipefail
           CLEAN_VERSION=${VERSION#v}
-          BUILD_NUMBER=${{ github.run_number }}
+          if [[ ! "$CLEAN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            CLEAN_VERSION=$(awk '/^version:/ { sub(/\+.*/, "", $2); print $2; exit }' pubspec.yaml)
+          fi
           sed -i "" "s/^version: .*/version: ${CLEAN_VERSION}+${BUILD_NUMBER}/" pubspec.yaml
           grep "^version:" pubspec.yaml
+
+      - name: Flutter pub get
+        run: flutter pub get
 
       - name: Setup iOS signing from secrets
         env:
@@ -645,8 +680,9 @@ jobs:
         run: flutter build ios --release --no-codesign --dart-define=STORE_BUILD=true
 
       - name: Package unsigned IPA fallback
+        env:
+          VERSION: ${{ steps.meta.outputs.tag_name }}
         run: |
-          VERSION="${{ steps.meta.outputs.tag_name }}"
           APP_PATH="build/ios/iphoneos/Runner.app"
           if [ -d "$APP_PATH" ]; then
             ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "xplayer-${VERSION}-iphoneos.app.zip"
@@ -654,7 +690,7 @@ jobs:
             /usr/bin/zip -qry "xplayer-${VERSION}-unsigned.ipa" Payload
             rm -rf Payload
           fi
-          ls -la xplayer-${VERSION}-* || true
+          ls -la "xplayer-${VERSION}-"* || true
 
       - name: Configure membership for the signed App Store archive
         if: env.IOS_SIGNING_ENABLED == 'true'
@@ -681,31 +717,34 @@ jobs:
       - name: Archive iOS
         if: env.IOS_SIGNING_ENABLED == 'true'
         run: |
+          set -euo pipefail
           xcodebuild archive \
             -workspace ios/Runner.xcworkspace \
             -scheme Runner -configuration Release \
             -archivePath build/ios/Runner.xcarchive \
-            -quiet 2>&1 | grep -E "error:|failed|succeeded" || true
+            -quiet
           if [ ! -d build/ios/Runner.xcarchive ]; then echo "Archive failed"; exit 1; fi
 
       - name: Export IPA
         if: env.IOS_SIGNING_ENABLED == 'true'
         run: |
+          set -euo pipefail
           xcodebuild -exportArchive \
             -archivePath build/ios/Runner.xcarchive \
             -exportPath build/ios/ipa \
             -exportOptionsPlist ios/ExportOptions.plist \
-            -quiet 2>&1 | grep -E "error:|Exported|succeeded" || true
-          ls -lh build/ios/ipa/ || (echo "Export failed"; exit 1)
+            -quiet
+          ls -lh build/ios/ipa/*.ipa
 
       - name: Copy signed IPA
         if: env.IOS_SIGNING_ENABLED == 'true'
+        env:
+          VERSION: ${{ steps.meta.outputs.tag_name }}
         run: |
-          VERSION="${{ steps.meta.outputs.tag_name }}"
-          if ls build/ios/ipa/*.ipa >/dev/null 2>&1; then
-            cp build/ios/ipa/*.ipa "xplayer-${VERSION}-signed.ipa"
-            ls -lh "xplayer-${VERSION}-signed.ipa"
-          fi
+          set -euo pipefail
+          IPA_SRC=$(ls build/ios/ipa/*.ipa | head -1)
+          cp "$IPA_SRC" "xplayer-${VERSION}-signed.ipa"
+          ls -lh "xplayer-${VERSION}-signed.ipa"
 
       - name: Cleanup keychain
         if: always() && env.IOS_SIGNING_ENABLED == 'true'
@@ -777,6 +816,8 @@ jobs:
       - name: Prepare release metadata
         id: meta
         shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag_name || '' }}
         run: |
           set -euo pipefail
           IS_TAG="false"
@@ -786,7 +827,6 @@ jobs:
             TAG_NAME="${GITHUB_REF#refs/tags/}"
           fi
           if [[ -z "$TAG_NAME" ]]; then
-            INPUT_TAG="${{ github.event.inputs.tag_name || '' }}"
             if [[ -n "$INPUT_TAG" ]]; then
               TAG_NAME="$INPUT_TAG"
             else
@@ -810,11 +850,16 @@ jobs:
         run: flutter config --enable-linux-desktop
 
       - name: Update pubspec.yaml version
+        env:
+          VERSION: ${{ steps.meta.outputs.tag_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          VERSION='${{ steps.meta.outputs.tag_name }}'
-          echo "Updating pubspec.yaml version to: $VERSION"
+          set -euo pipefail
+          echo "Updating pubspec.yaml version from tag: $VERSION"
           CLEAN_VERSION=${VERSION#v}
-          BUILD_NUMBER=${{ github.run_number }}
+          if [[ ! "$CLEAN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            CLEAN_VERSION=$(awk '/^version:/ { sub(/\+.*/, "", $2); print $2; exit }' pubspec.yaml)
+          fi
           sed -i "s/^version: .*/version: ${CLEAN_VERSION}+${BUILD_NUMBER}/" pubspec.yaml
           echo "Updated version in pubspec.yaml:"
           grep "^version:" pubspec.yaml
@@ -843,6 +888,7 @@ jobs:
     name: Create GitHub Release
     runs-on: ubuntu-latest
     needs: [player-quality, android, windows, macos, ios, linux]
+    if: ${{ !cancelled() && (needs.player-quality.result == 'success' || needs.player-quality.result == 'skipped') && needs.android.result == 'success' && needs.windows.result == 'success' && needs.macos.result == 'success' && needs.ios.result == 'success' && needs.linux.result == 'success' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -852,6 +898,11 @@ jobs:
       - name: Prepare release metadata
         id: meta
         shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag_name || '' }}
+          INPUT_PRERELEASE: ${{ github.event.inputs.prerelease || '' }}
+          INPUT_CREATE: ${{ github.event.inputs.create_release || '' }}
+          RELEASE_NAME_INPUT: ${{ github.event.inputs.release_name || '' }}
         run: |
           set -euo pipefail
           IS_TAG="false"
@@ -861,7 +912,6 @@ jobs:
             TAG_NAME="${GITHUB_REF#refs/tags/}"
           fi
           if [[ -z "$TAG_NAME" ]]; then
-            INPUT_TAG="${{ github.event.inputs.tag_name || '' }}"
             if [[ -n "$INPUT_TAG" ]]; then
               TAG_NAME="$INPUT_TAG"
             else
@@ -870,20 +920,17 @@ jobs:
             fi
           fi
           # 手动触发默认 prerelease=true；tag 触发默认 false
-          INPUT_PRERELEASE="${{ github.event.inputs.prerelease || '' }}"
           if [[ "$IS_TAG" == "true" ]]; then
             PRERELEASE="false"
           else
             PRERELEASE=${INPUT_PRERELEASE:-true}
           fi
           # 是否创建 Release
-          INPUT_CREATE="${{ github.event.inputs.create_release || '' }}"
           if [[ "$IS_TAG" == "true" ]]; then
             CREATE_RELEASE="true"
           else
             CREATE_RELEASE=${INPUT_CREATE:-false}
           fi
-          RELEASE_NAME_INPUT="${{ github.event.inputs.release_name || '' }}"
           if [[ -n "$RELEASE_NAME_INPUT" ]]; then
             RELEASE_NAME="$RELEASE_NAME_INPUT"
           else

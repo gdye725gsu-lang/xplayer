@@ -64,6 +64,8 @@ class IcloudSyncController extends ChangeNotifier with WidgetsBindingObserver {
   bool _disposed = false;
   Timer? _debounce;
 
+  static const int maxDecompressedBytes = 16 * 1024 * 1024;
+
   static Uint8List encodeBundle(ConfigBundle bundle) {
     final raw = utf8.encode(jsonEncode(bundle.toJson()));
     return Uint8List.fromList(zlib.encode(raw));
@@ -72,8 +74,23 @@ class IcloudSyncController extends ChangeNotifier with WidgetsBindingObserver {
   static ConfigBundle decodeBundle(Uint8List bytes) {
     List<int> decoded;
     try {
-      decoded = zlib.decode(bytes);
+      final out = BytesBuilder(copy: false);
+      final sink = ByteConversionSink.withCallback((chunk) {
+        if (out.length + chunk.length > maxDecompressedBytes) {
+          throw const FormatException('Decompressed sync bundle too large');
+        }
+        out.add(chunk);
+      });
+      zlib.decoder.startChunkedConversion(sink)
+        ..add(bytes)
+        ..close();
+      decoded = out.takeBytes();
+    } on FormatException {
+      rethrow;
     } catch (_) {
+      if (bytes.length > maxDecompressedBytes) {
+        throw const FormatException('Sync bundle too large');
+      }
       decoded = bytes;
     }
     final map = Map<String, dynamic>.from(
@@ -88,10 +105,10 @@ class IcloudSyncController extends ChangeNotifier with WidgetsBindingObserver {
     required LocaleProvider localeProvider,
   }) {
     if (!identical(_mediaProvider, mediaProvider)) {
-      _mediaProvider?.removeListener(_onLocalMediaChanged);
+      _mediaProvider?.configRevision.removeListener(_onLocalMediaChanged);
       _mediaProvider = mediaProvider;
       if (enabled) {
-        _mediaProvider?.addListener(_onLocalMediaChanged);
+        _mediaProvider?.configRevision.addListener(_onLocalMediaChanged);
       }
     }
     _membership = membership;
@@ -163,17 +180,24 @@ class IcloudSyncController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _autoUploadIfChanged() async {
     if (busy || _importingRemote || !signedIn) return;
+    busy = true;
     try {
       final bundle = await _exportBundle();
       final fp = bundle.contentFingerprint();
       if (fp == _lastSyncedFingerprint) return;
       await _pushBundleInternal(bundle, fp);
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (!_disposed) {
+        busy = false;
+      }
+    }
   }
 
   Future<void> _syncBidirectionalSilently() async {
     await _pullIfRemoteNewerSilently();
-    if (!_disposed) {
+    if (!_disposed && !busy) {
+      busy = true;
       try {
         final local = await _exportBundle();
         _updateLocalSummary(local);
@@ -186,7 +210,12 @@ class IcloudSyncController extends ChangeNotifier with WidgetsBindingObserver {
         } else {
           _lastSyncedFingerprint ??= fp;
         }
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        if (!_disposed) {
+          busy = false;
+        }
+      }
     }
   }
 
@@ -417,7 +446,7 @@ class IcloudSyncController extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     _disposed = true;
     _debounce?.cancel();
-    _mediaProvider?.removeListener(_onLocalMediaChanged);
+    _mediaProvider?.configRevision.removeListener(_onLocalMediaChanged);
     if (enabled && _started) {
       WidgetsBinding.instance.removeObserver(this);
       _client.setChangeListener(null);

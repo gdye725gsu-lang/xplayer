@@ -5,15 +5,19 @@ import 'package:xplayer/data/repositories/playlist_repository.dart';
 import 'package:xplayer/extensions/m3u.dart';
 
 class GuideChannel {
-  const GuideChannel(this.channel, this.playlistName);
+  GuideChannel(this.channel, this.playlistName)
+      : _nameLower = channel.name.toLowerCase(),
+        _idLower = channel.id.toLowerCase();
   final Channel channel;
   final String playlistName;
+  final String _nameLower;
+  final String _idLower;
 }
 
 class GuideCatalog {
   GuideCatalog(this.channels, {this.partial = false}) {
     for (final entry in channels) {
-      byId.putIfAbsent(entry.channel.id.toLowerCase(), () => entry);
+      byId.putIfAbsent(entry._idLower, () => entry);
     }
   }
   final List<GuideChannel> channels;
@@ -32,7 +36,7 @@ class GuideCatalog {
       if (id == null || id < 0) continue;
       try {
         final cached = await repo.getPlaylistChannels(id);
-        var list = parseChannels(cached ?? '');
+        var list = await parseChannelsAsync(cached ?? '');
         if (refresh || list.isEmpty) {
           try {
             list = (await repo.updatePlaylistWithM3uById(
@@ -57,9 +61,8 @@ class GuideCatalog {
 
   List<GuideChannel> findChannels(String query) {
     final term = query.trim().toLowerCase();
-    return channels
-        .where((e) => e.channel.name.toLowerCase().contains(term))
-        .toList();
+    if (term.isEmpty) return channels;
+    return channels.where((e) => e._nameLower.contains(term)).toList();
   }
 
   List<Programme> findShows(
@@ -71,14 +74,16 @@ class GuideCatalog {
         .map((k) => k.trim().toLowerCase())
         .where((k) => k.isNotEmpty)
         .toList();
-    final matches = programmes
-        .where(
-          (p) =>
-              p.stop.isAfter(now) &&
-              byId.containsKey(p.channel.toLowerCase()) &&
-              (terms.isEmpty || terms.any(p.title.toLowerCase().contains)),
-        )
-        .toList();
+    final matches = <Programme>[];
+    for (final p in programmes) {
+      if (!p.stop.isAfter(now)) continue;
+      if (!byId.containsKey(p.channel.toLowerCase())) continue;
+      if (terms.isNotEmpty) {
+        final titleLower = p.title.toLowerCase();
+        if (!terms.any(titleLower.contains)) continue;
+      }
+      matches.add(p);
+    }
     matches.sort((a, b) => a.start.compareTo(b.start));
     return matches;
   }

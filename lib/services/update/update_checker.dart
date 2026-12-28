@@ -1,42 +1,50 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:device_info_plus/device_info_plus.dart';
+import 'update_proxy.dart';
 import 'update_result.dart';
 
 /// 更新检查管理类
 class UpdateChecker {
   UpdateChecker._();
 
-  static final Dio _dio = Dio();
+  static const List<String> randomUserAgents = [
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/119.0',
+  ];
 
-  /// 生成随机User-Agent，避免被GitHub限制
-  static String _generateRandomUserAgent() {
-    final userAgents = [
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/119.0',
-    ];
-
-    final random = (DateTime.now().millisecondsSinceEpoch % userAgents.length);
-    return userAgents[random];
+  static String generateRandomUserAgent() {
+    final idx = DateTime.now().millisecondsSinceEpoch % randomUserAgents.length;
+    return randomUserAgents[idx];
   }
 
   /// 检查更新信息
   static Future<UpdateResult> checkUpdate() async {
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(minutes: 2),
+      ),
+    );
+    final proxy = await UpdateProxy.forUpdate();
+    if (proxy != null) {
+      dio.httpClientAdapter = IOHttpClientAdapter(
+        createHttpClient: () {
+          final client = HttpClient();
+          client.findProxy = (_) => 'PROXY $proxy';
+          return client;
+        },
+      );
+    }
+
     try {
-      // 获取当前版本信息
       final currentInfo = await _getAppInfo();
       final currentVersion = _normalizeVersion(currentInfo.version);
 
-      print('[UpdateChecker] 当前版本: $currentVersion');
-
-      // 配置Dio超时
-      _dio.options.connectTimeout = const Duration(seconds: 30);
-      _dio.options.receiveTimeout = const Duration(minutes: 2);
-
-      // 获取最新 release 信息 - 添加重试机制
       Response? resp;
       int attempts = 0;
       const maxAttempts = 3;
@@ -44,25 +52,22 @@ class UpdateChecker {
       while (attempts < maxAttempts) {
         attempts++;
         try {
-          print('[UpdateChecker] 尝试第$attempts次请求GitHub API...');
-          resp = await _dio.get(
+          resp = await dio.get(
             'https://api.github.com/repos/TNT-Likely/xplayer/releases/latest',
             options: Options(
               headers: {
                 'Accept': 'application/vnd.github+json',
-                'User-Agent': _generateRandomUserAgent(),
+                'User-Agent': generateRandomUserAgent(),
               },
             ),
           );
           if (resp.statusCode == 200) {
-            print('[UpdateChecker] GitHub API请求成功');
             break;
           }
           if (attempts < maxAttempts) {
             await Future.delayed(const Duration(seconds: 1));
           }
         } catch (e) {
-          print('[UpdateChecker] 第$attempts次请求失败: $e');
           if (attempts == maxAttempts) rethrow;
           await Future.delayed(const Duration(seconds: 1));
         }
@@ -127,8 +132,9 @@ class UpdateChecker {
         return UpdateResult.checkFailed('HTTP $statusCode');
       }
     } catch (e) {
-      print('[UpdateChecker] 检查更新异常: $e');
       return UpdateResult.checkFailed('$e');
+    } finally {
+      dio.close();
     }
   }
 

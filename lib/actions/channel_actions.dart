@@ -1,57 +1,55 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:xplayer/data/models/channel_model.dart';
+import 'package:xplayer/localization/app_localizations.dart';
+import 'package:xplayer/providers/media_provider.dart';
 import 'package:xplayer/shared/components/x_text_button.dart';
 import 'package:xplayer/utils/dialog.dart';
 import 'package:xplayer/utils/toast.dart';
-import 'package:xplayer/providers/media_provider.dart';
-import 'package:xplayer/localization/app_localizations.dart';
 
 class ChannelActions {
-  static Future<void> handleMoreAction(BuildContext context, Channel channel,
-      VoidCallback? onChannelUpdated) async {
+  static Future<void> handleMoreAction(
+    BuildContext context,
+    Channel channel,
+  ) async {
     final mediaProvider = Provider.of<MediaProvider>(context, listen: false);
-    bool isFavorited = mediaProvider.favoriteChannels.any(
-      (element) => element.id == channel.id,
-    );
+    final l10n = AppLocalizations.of(context)!;
+    final isFavorited = mediaProvider.isFavoriteId(channel.id);
 
-    DialogUtils.showActionsDialog(context,
-        children: [
-          XTextButton(
-            text: isFavorited
-                ? AppLocalizations.of(context)!.favorites
-                : AppLocalizations.of(context)!.favorite,
-            width: 150,
-            onPressed: () async {
-              await toggleFavorite(
-                  mediaProvider, channel, context, onChannelUpdated);
-              Navigator.of(context).pop();
-            },
-          )
-        ],
-        title: null,
-        cancelButtonText: '');
+    await DialogUtils.showActionsDialog(
+      context,
+      title: null,
+      builder: (dialogContext) => [
+        XTextButton(
+          text: isFavorited ? l10n.unfavorite : l10n.favorite,
+          width: 150,
+          autofocus: true,
+          onPressed: () async {
+            await toggleFavorite(mediaProvider, channel, l10n);
+            if (dialogContext.mounted) {
+              Navigator.of(dialogContext).pop();
+            }
+          },
+        ),
+      ],
+    );
   }
 
   static Future<void> toggleFavorite(
-      MediaProvider mediaProvider,
-      Channel channel,
-      BuildContext context,
-      VoidCallback? onChannelUpdated) async {
+    MediaProvider mediaProvider,
+    Channel channel,
+    AppLocalizations l10n,
+  ) async {
     try {
       if (await mediaProvider.isFavorite(channel)) {
         await mediaProvider.removeFavorite(channel);
-        showToast(AppLocalizations.of(context)!.removedFromFavorites);
+        showToast(l10n.removedFromFavorites);
       } else {
         await mediaProvider.addFavorite(channel);
-        showToast(AppLocalizations.of(context)!.addedToFavorites);
-      }
-
-      if (onChannelUpdated != null) {
-        onChannelUpdated();
+        showToast(l10n.addedToFavorites);
       }
     } catch (e) {
-      showToast(AppLocalizations.of(context)!.operationFailed(e.toString()));
+      showToast(l10n.operationFailed(e.toString()));
     }
   }
 }

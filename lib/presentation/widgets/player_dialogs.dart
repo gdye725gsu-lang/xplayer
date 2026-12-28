@@ -1,45 +1,47 @@
 import 'dart:async';
 import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:xplayer/data/models/channel_model.dart';
+import 'package:xplayer/localization/app_localizations.dart';
+import 'package:xplayer/presentation/widgets/audio_track_selector_widget.dart';
 import 'package:xplayer/presentation/widgets/channel_selector_widget.dart';
 import 'package:xplayer/presentation/widgets/channel_source_widget.dart';
 import 'package:xplayer/presentation/widgets/quality_selector_widget.dart';
-import 'package:xplayer/presentation/widgets/audio_track_selector_widget.dart';
 import 'package:xplayer/services/player/x_player_backend.dart';
-import 'package:xplayer/shared/components/x_text_button.dart';
-import 'package:xplayer/localization/app_localizations.dart';
 import 'package:xplayer/services/sleep_timer.dart';
+import 'package:xplayer/shared/components/x_text_button.dart';
 import 'package:xplayer/utils/hls_probe.dart';
 
 class PlayerDialogs {
   static void showChannelSelectWidget(
     BuildContext context,
-    List<Channel> channels,
     Channel selectedChannel,
-    Function(Channel) onSelected,
+    ValueChanged<Channel> onSelected,
   ) {
     final bool wide = MediaQuery.of(context).size.width >= 720;
-    showGeneralDialog(
+    showGeneralDialog<void>(
       context: context,
-      barrierLabel: "Barrier",
+      barrierLabel: 'Barrier',
       barrierDismissible: true,
       barrierColor: Colors.black.withOpacity(0.25),
       transitionDuration: const Duration(milliseconds: 200),
-      pageBuilder: (_, __, ___) {
+      pageBuilder: (dialogContext, __, ___) {
+        final size = MediaQuery.of(dialogContext).size;
         return Align(
           alignment: wide ? Alignment.center : Alignment.centerLeft,
           child: Container(
-            width: wide
-                ? MediaQuery.of(context).size.width * 0.9
-                : max(280, MediaQuery.of(context).size.width * 0.85),
-            height: MediaQuery.of(context).size.height,
+            width: wide ? size.width * 0.9 : max(280, size.width * 0.85),
+            height: size.height,
             color: const Color.fromRGBO(0, 0, 0, 0.55),
             child: ChannelSelectorWidget(
               currentChannel: selectedChannel,
-              // 切台+关闭由调用方(player._showChannelSelectWidget)负责,
-              // 这里不要再 pop,否则会连播放页一起弹掉。
-              onSelected: onSelected,
+              onSelected: (channel) {
+                onSelected(channel);
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop();
+                }
+              },
             ),
           ),
         );
@@ -55,35 +57,38 @@ class PlayerDialogs {
     );
   }
 
-  // showProgrammeList 已删除:节目单入口合并进频道选择器(ChannelSelectorWidget)。
-
   static void showSourceSwitcher(
     BuildContext context,
     Channel channel,
     String link,
     Future<void> Function(String link) onSourceSwitch,
   ) {
-    showGeneralDialog(
+    showGeneralDialog<void>(
       context: context,
-      barrierLabel: "Barrier",
+      barrierLabel: 'Barrier',
       barrierDismissible: true,
       barrierColor: Colors.transparent,
       transitionDuration: const Duration(milliseconds: 200),
-      pageBuilder: (_, __, ___) {
+      pageBuilder: (dialogContext, __, ___) {
+        final size = MediaQuery.of(dialogContext).size;
         return Align(
           alignment: Alignment.centerRight,
           child: Container(
-            width: max(200, MediaQuery.of(context).size.width * 0.3),
-            height: MediaQuery.of(context).size.height * 1.0,
+            width: max(200, size.width * 0.3),
+            height: size.height,
             decoration: const BoxDecoration(
               color: Color.fromRGBO(48, 48, 48, 0.86),
             ),
-            // SafeArea:竖屏时不被状态栏/刘海遮挡
             child: SafeArea(
               child: ChannelSourceWidget(
                 channel: channel,
                 link: link,
-                onSourceSwitch: onSourceSwitch,
+                onSourceSwitch: (selectedLink) async {
+                  await onSourceSwitch(selectedLink);
+                  if (dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop();
+                  }
+                },
               ),
             ),
           ),
@@ -105,27 +110,33 @@ class PlayerDialogs {
     BuildContext context,
     List<HlsVariant> variants,
     String? currentUrl,
-    OnQualitySelectCallback onSelect,
+    Future<void> Function(String? url) onSelect,
   ) {
-    showGeneralDialog(
+    showGeneralDialog<void>(
       context: context,
-      barrierLabel: "Barrier",
+      barrierLabel: 'Barrier',
       barrierDismissible: true,
       barrierColor: Colors.transparent,
       transitionDuration: const Duration(milliseconds: 200),
-      pageBuilder: (_, __, ___) {
+      pageBuilder: (dialogContext, __, ___) {
+        final size = MediaQuery.of(dialogContext).size;
         return Align(
           alignment: Alignment.centerRight,
           child: Container(
-            width: max(220, MediaQuery.of(context).size.width * 0.3),
-            height: MediaQuery.of(context).size.height * 1.0,
+            width: max(220, size.width * 0.3),
+            height: size.height,
             decoration: const BoxDecoration(
               color: Color.fromRGBO(48, 48, 48, 0.86),
             ),
             child: QualitySelectorWidget(
               variants: variants,
               currentUrl: currentUrl,
-              onSelect: onSelect,
+              onSelect: (variantUrl) async {
+                await onSelect(variantUrl);
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop();
+                }
+              },
             ),
           ),
         );
@@ -142,24 +153,30 @@ class PlayerDialogs {
   }
 
   /// 通用右侧浮层容器(睡眠/音轨复用)。
-  static void _rightSheet(BuildContext context, Widget child) {
-    showGeneralDialog(
+  static void _rightSheet(
+    BuildContext context,
+    Widget Function(BuildContext dialogContext) builder,
+  ) {
+    showGeneralDialog<void>(
       context: context,
-      barrierLabel: "Barrier",
+      barrierLabel: 'Barrier',
       barrierDismissible: true,
       barrierColor: Colors.transparent,
       transitionDuration: const Duration(milliseconds: 200),
-      pageBuilder: (_, __, ___) => Align(
-        alignment: Alignment.centerRight,
-        child: Container(
-          width: max(220, MediaQuery.of(context).size.width * 0.3),
-          height: MediaQuery.of(context).size.height,
-          decoration: const BoxDecoration(
-            color: Color.fromRGBO(48, 48, 48, 0.86),
+      pageBuilder: (dialogContext, __, ___) {
+        final size = MediaQuery.of(dialogContext).size;
+        return Align(
+          alignment: Alignment.centerRight,
+          child: Container(
+            width: max(220, size.width * 0.3),
+            height: size.height,
+            decoration: const BoxDecoration(
+              color: Color.fromRGBO(48, 48, 48, 0.86),
+            ),
+            child: builder(dialogContext),
           ),
-          child: child,
-        ),
-      ),
+        );
+      },
       transitionBuilder: (_, anim, __, child) => SlideTransition(
         position:
             Tween(begin: const Offset(1.0, 0.0), end: const Offset(0.0, 0.0))
@@ -184,7 +201,7 @@ class PlayerDialogs {
     ];
     _rightSheet(
       context,
-      Center(
+      (dialogContext) => Center(
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -193,7 +210,8 @@ class PlayerDialogs {
                   ? !sleepTimer.isActive
                   : (sleepTimer.isActive &&
                       sleepTimer.remaining != null &&
-                      (sleepTimer.remaining!.inMinutes - o.$2!.inMinutes).abs() <=
+                      (sleepTimer.remaining!.inMinutes - o.$2!.inMinutes)
+                              .abs() <=
                           1);
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -201,12 +219,17 @@ class PlayerDialogs {
                   text: o.$1,
                   size: XTextButtonSize.large,
                   width: 180,
-                  autofocus: selected, // 打开即聚焦当前项
+                  autofocus: selected,
                   textStyle: const TextStyle(fontSize: 13),
                   type: selected
                       ? XTextButtonType.primary
                       : XTextButtonType.defaultType,
-                  onPressed: () => onSelect(o.$2),
+                  onPressed: () async {
+                    await onSelect(o.$2);
+                    if (dialogContext.mounted) {
+                      Navigator.of(dialogContext).pop();
+                    }
+                  },
                 ),
               );
             }).toList(),
@@ -224,7 +247,15 @@ class PlayerDialogs {
   ) {
     _rightSheet(
       context,
-      AudioTrackSelectorWidget(tracks: tracks, onSelect: onSelect),
+      (dialogContext) => AudioTrackSelectorWidget(
+        tracks: tracks,
+        onSelect: (id) async {
+          await onSelect(id);
+          if (dialogContext.mounted) {
+            Navigator.of(dialogContext).pop();
+          }
+        },
+      ),
     );
   }
 }

@@ -1,102 +1,96 @@
 import 'package:flutter/widgets.dart';
 import 'package:xplayer/data/models/channel_model.dart';
-import 'package:xplayer/shared/components/x_text_button.dart';
-import 'package:xplayer/shared/components/ipv6_badge.dart';
-import 'package:xplayer/utils/url_utils.dart';
 import 'package:xplayer/localization/app_localizations.dart';
+import 'package:xplayer/shared/components/ipv6_badge.dart';
+import 'package:xplayer/shared/components/x_text_button.dart';
+import 'package:xplayer/utils/url_utils.dart';
 
 typedef OnSourceSwitchCallback = Future<void> Function(String link);
 
-class ChannelSourceWidget extends StatefulWidget {
+class ChannelSourceWidget extends StatelessWidget {
+  static final RegExp _leadingSeparatorRegex = RegExp(r'^[-_]+');
+
   final Channel channel;
   final String link;
   final OnSourceSwitchCallback? onSourceSwitch;
 
-  const ChannelSourceWidget(
-      {super.key,
-      required this.channel,
-      required this.link,
-      this.onSourceSwitch});
+  const ChannelSourceWidget({
+    super.key,
+    required this.channel,
+    required this.link,
+    this.onSourceSwitch,
+  });
 
-  @override
-  State<ChannelSourceWidget> createState() => _ChannelSourceWidgetState();
-}
-
-class _ChannelSourceWidgetState extends State<ChannelSourceWidget> {
-  int currentIndex = 0;
-
-  String getName(String name) {
-    String modifiedTitle = name
-        .toUpperCase()
-        .replaceAll(widget.channel.id.toUpperCase(), '')
-        .replaceAll(RegExp(r'^[-_]+'), '')
+  String _formatSourceName(BuildContext context, String name, int index1Based) {
+    final upperName = name.toUpperCase();
+    final upperId = channel.id.toUpperCase();
+    final modifiedTitle = upperName
+        .replaceAll(upperId, '')
+        .replaceAll(_leadingSeparatorRegex, '')
         .trim();
-    currentIndex += 1;
-
-    final hasId = name.toUpperCase().contains(widget.channel.id.toUpperCase());
+    final hasId = upperId.isNotEmpty && upperName.contains(upperId);
 
     // title 不含频道 id,或去掉 id 后为空(title 本身就等于频道 id / title 为空)
     // → 回退为「源 N」,避免源名字空白
     if (!hasId || modifiedTitle.isEmpty) {
-      return '${AppLocalizations.of(context)!.source}$currentIndex';
+      return '${AppLocalizations.of(context)!.source}$index1Based';
     }
     return modifiedTitle;
   }
 
-  List<Source> get sources {
-    return widget.channel.source
-        .fold<Map<String, Source>>({},
-            (Map<String, Source> map, Source source) {
-          map[source.link] = source;
-          return map;
-        })
-        .values
-        .toList();
+  List<Source> get _dedupSources {
+    final seen = <String>{};
+    final result = <Source>[];
+    for (final s in channel.source) {
+      if (seen.add(s.link)) {
+        result.add(s);
+      }
+    }
+    return result;
   }
 
   @override
   Widget build(BuildContext context) {
+    final list = _dedupSources;
     // 源较多时可纵向滚动,避免超出浮层被裁切
     return SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Column(
-      children: sources.map((e) {
-        final isSelected = widget.link == e.link;
-
-        return Column(
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Column(
+        children: [
+          for (var i = 0; i < list.length; i++)
+            Column(
               children: [
-                XTextButton(
-                  text: getName(e.title),
-                  size: XTextButtonSize.large,
-                  width: 160,
-                  autofocus: isSelected, // 打开即聚焦当前源
-                  onPressed: () {
-                    if (!isSelected && widget.onSourceSwitch != null) {
-                      widget.onSourceSwitch!(e.link);
-                    }
-                  },
-                  type: isSelected
-                      ? XTextButtonType.primary
-                      : XTextButtonType.defaultType,
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    XTextButton(
+                      text: _formatSourceName(context, list[i].title, i + 1),
+                      size: XTextButtonSize.large,
+                      width: 160,
+                      autofocus: link == list[i].link,
+                      onPressed: () {
+                        if (link != list[i].link && onSourceSwitch != null) {
+                          onSourceSwitch!(list[i].link);
+                        }
+                      },
+                      type: link == list[i].link
+                          ? XTextButtonType.primary
+                          : XTextButtonType.defaultType,
+                    ),
+                    // IPv6 源:右上角浮标
+                    if (isIpv6Url(list[i].link))
+                      const Positioned(
+                        top: -6,
+                        right: -6,
+                        child: Ipv6Badge(corner: true),
+                      ),
+                  ],
                 ),
-                // IPv6 源:右上角浮标
-                if (isIpv6Url(e.link))
-                  const Positioned(
-                    top: -6,
-                    right: -6,
-                    child: Ipv6Badge(corner: true),
-                  ),
+                const SizedBox(height: 8),
               ],
             ),
-            const SizedBox(
-              height: 8,
-            ),
-          ],
-        );
-      }).toList(),
-    ));
+        ],
+      ),
+    );
   }
 }

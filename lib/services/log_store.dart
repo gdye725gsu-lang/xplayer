@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
@@ -36,16 +37,16 @@ class LogEntry {
 }
 
 /// 全应用统一日志中心:进程内环形缓冲 + 监听通知。
-/// 应用自身的 Logger、未捕获异常、以及各种诊断结果(播放地址/探流/解码器能力)都写到这里,
-/// 跨平台(iPhone 也能看),并可经 HTTP 导出。
 class LogStore extends ChangeNotifier {
   LogStore._();
   static final LogStore instance = LogStore._();
 
   static const int _max = 2000;
-  final List<LogEntry> _entries = <LogEntry>[];
+  final ListQueue<LogEntry> _entries = ListQueue<LogEntry>(_max);
+  List<LogEntry>? _cachedSnapshot;
 
-  List<LogEntry> get entries => List.unmodifiable(_entries);
+  List<LogEntry> get entries =>
+      _cachedSnapshot ??= List<LogEntry>.unmodifiable(_entries);
 
   bool _notifyScheduled = false;
   void _scheduleNotify() {
@@ -58,10 +59,11 @@ class LogStore extends ChangeNotifier {
   }
 
   void add(LogLevel level, String tag, String message) {
-    _entries.add(LogEntry(level, tag, message));
-    if (_entries.length > _max) {
-      _entries.removeRange(0, _entries.length - _max);
+    if (_entries.length >= _max) {
+      _entries.removeFirst();
     }
+    _entries.addLast(LogEntry(level, tag, message));
+    _cachedSnapshot = null;
     _scheduleNotify();
   }
 
@@ -72,6 +74,7 @@ class LogStore extends ChangeNotifier {
 
   void clear() {
     _entries.clear();
+    _cachedSnapshot = const <LogEntry>[];
     _scheduleNotify();
   }
 

@@ -17,12 +17,17 @@ public class VideoOutputManager: NSObject {
     configuration: VideoOutputConfiguration,
     textureUpdateCallback: @escaping VideoOutput.TextureUpdateCallback
   ) {
-    let videoOutput = VideoOutput(
+    if let existing = self.videoOutputs.removeValue(forKey: handle) {
+      existing.dispose {}
+    }
+    guard let videoOutput = VideoOutput(
       handle: handle,
       configuration: configuration,
       registry: self.registry,
       textureUpdateCallback: textureUpdateCallback
-    )
+    ) else {
+      return
+    }
 
     self.videoOutputs[handle] = videoOutput
   }
@@ -32,25 +37,24 @@ public class VideoOutputManager: NSObject {
     width: Int64?,
     height: Int64?
   ) {
-    let videoOutput = self.videoOutputs[handle]
-    if videoOutput == nil {
+    guard let videoOutput = self.videoOutputs[handle] else {
       return
     }
 
-    videoOutput!.setSize(
+    videoOutput.setSize(
       width: width,
       height: height
     )
   }
 
   public func destroy(
-    handle: Int64
+    handle: Int64,
+    completion: @escaping () -> Void = {}
   ) {
-    let videoOutput = self.videoOutputs[handle]
-    if videoOutput == nil {
+    guard let videoOutput = self.videoOutputs.removeValue(forKey: handle) else {
+      completion()
       return
     }
-
-    self.videoOutputs[handle] = nil
+    videoOutput.dispose(completion: completion)
   }
 }

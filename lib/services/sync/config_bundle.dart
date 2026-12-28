@@ -1,11 +1,13 @@
 import 'dart:convert';
 
+final RegExp _winDriveRegex = RegExp(r'^[a-zA-Z]:[\\/]');
+
 /// 判断播放列表地址是否为本机文件路径(file:// 或绝对路径),不可跨设备直接使用。
 bool isLocalFilePlaylistUrl(String url) {
   final trimmed = url.trim();
   if (trimmed.isEmpty) return true;
   if (trimmed.startsWith('/')) return true;
-  if (RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(trimmed)) return true;
+  if (_winDriveRegex.hasMatch(trimmed)) return true;
   final uri = Uri.tryParse(trimmed);
   if (uri != null && uri.scheme.toLowerCase() == 'file') return true;
   return false;

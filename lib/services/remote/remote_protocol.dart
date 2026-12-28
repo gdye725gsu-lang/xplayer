@@ -14,13 +14,16 @@ class RemoteMessage {
       };
 
   static RemoteMessage fromJson(Map<String, dynamic> json) {
-    final typeStr = (json['type'] as String?) ?? 'error';
+    final typeStr = json['type']?.toString() ?? 'error';
     final type = RemoteMessageType.values.firstWhere(
       (e) => e.name == typeStr,
       orElse: () => RemoteMessageType.error,
     );
-    return RemoteMessage(
-        type, Map<String, dynamic>.from(json['payload'] ?? {}));
+    final rawPayload = json['payload'];
+    final payload = rawPayload is Map
+        ? Map<String, dynamic>.from(rawPayload)
+        : <String, dynamic>{};
+    return RemoteMessage(type, payload);
   }
 }
 
@@ -36,4 +39,12 @@ class RemoteDeviceInfo {
     required this.host,
     required this.port,
   });
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RemoteDeviceInfo && other.id == id);
+
+  @override
+  int get hashCode => id.hashCode;
 }

@@ -941,6 +941,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get drawerSecSync => '跨端与同步';
 
   @override
+  String get drawerSecSources => '源与节目单';
+
+  @override
+  String get drawerSecPlayback => '播放';
+
+  @override
+  String get drawerSecInterface => '界面';
+
+  @override
+  String get drawerSecSystem => '诊断与系统';
+
+  @override
+  String get drawerSecAbout => '关于';
+
+  @override
   String get icloudSync => '云端配置快照';
 
   @override

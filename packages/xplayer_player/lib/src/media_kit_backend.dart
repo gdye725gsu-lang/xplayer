@@ -323,27 +323,37 @@ class MediaKitBackend implements XPlayerBackend {
     }
     final source = PlaybackSource.parse(url, headers: headers);
     mk.Media? preparedMedia;
-    final player = _player = mk.Player(
-      configuration: mk.PlayerConfiguration(
-        title: 'XPlayer',
-        muted: muted,
-        logLevel: onLog == null ? mk.MPVLogLevel.warn : mk.MPVLogLevel.debug,
-        protocolWhitelist: [
-          'file',
-          'tcp',
-          'tls',
-          'http',
-          'https',
-          'crypto',
-          'data',
-          'udp',
-          'rtp',
-          'rtsp',
-          'rtmp',
-          'rtmps',
-        ],
-      ),
-    );
+    final mk.Player player;
+    try {
+      player = _player = mk.Player(
+        configuration: mk.PlayerConfiguration(
+          title: 'XPlayer',
+          muted: muted,
+          logLevel: onLog == null ? mk.MPVLogLevel.warn : mk.MPVLogLevel.debug,
+          protocolWhitelist: [
+            'file',
+            'tcp',
+            'tls',
+            'http',
+            'https',
+            'crypto',
+            'data',
+            'udp',
+            'rtp',
+            'rtsp',
+            'rtmp',
+            'rtmps',
+          ],
+        ),
+      );
+    } catch (_) {
+      final lease = _audioSessionLease;
+      _audioSessionLease = null;
+      if (lease != null) {
+        await lease.release();
+      }
+      rethrow;
+    }
     _video = VideoController(
       player,
       configuration: VideoControllerConfiguration(
@@ -397,7 +407,7 @@ class MediaKitBackend implements XPlayerBackend {
           };
           _reportError(entry.text.trim());
         }
-        final status = RegExp(r'HTTP error (\d{3})\b').firstMatch(entry.text);
+        final status = _httpErrorRegex.firstMatch(entry.text);
         if (status != null) {
           _diagnostics.value = {
             ..._diagnostics.value,
@@ -669,11 +679,17 @@ class MediaKitBackend implements XPlayerBackend {
         .toList();
   }
 
+  static final RegExp _httpErrorRegex = RegExp(r'HTTP error (\d{3})\b');
+
   @override
   Future<void> selectAudioTrack(String id) async {
+    if (_disposed) return;
     final player = _player;
     if (player == null) return;
-    final track = player.state.tracks.audio.firstWhere((t) => t.id == id);
+    final track = player.state.tracks.audio
+        .where((t) => t.id == id)
+        .firstOrNull;
+    if (track == null) return;
     await player.setAudioTrack(track);
   }
 

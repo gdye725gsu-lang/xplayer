@@ -17,6 +17,7 @@ on:
       - 'packages/libmpv_xplayer/pubspec.yaml'
       - 'packages/xplayer_player/lib/**'
       - 'packages/xplayer_player/test/**'
+      - 'packages/xplayer_player/example/**'
       - 'packages/xplayer_player/tool/**'
       - 'packages/xplayer_player/pubspec.yaml'
       - 'lib/services/player/**'

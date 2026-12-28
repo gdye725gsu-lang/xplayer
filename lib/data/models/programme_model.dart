@@ -15,25 +15,33 @@ class Programme {
   });
 
   factory Programme.fromXmlElement(XmlElement element) {
+    final startRaw = element.getAttribute('start');
+    final stopRaw = element.getAttribute('stop');
+    final start = _parseDateTime(startRaw);
+    final stop = (stopRaw == null || stopRaw.trim().isEmpty)
+        ? start
+        : _parseDateTime(stopRaw);
     return Programme(
-      channel: element.getAttribute('channel') ?? '',
-      start: _parseDateTime(element.getAttribute('start')),
-      stop: _parseDateTime(element.getAttribute('stop')),
+      channel: element.getAttribute('channel')?.trim() ?? '',
+      start: start,
+      stop: stop.isBefore(start) ? start : stop,
       title: element.findElements('title').map((e) => e.innerText).join('\n'),
     );
   }
 
-  static DateTime _parseDateTime(String? dateTimeString) {
-    return PlaylistUtil.parseCustomDateTime(dateTimeString!);
+  /// 安全解析单个 `<programme>` 节点；缺少频道或起始时间时跳过，不中断整份节目单。
+  static Programme? tryFromXmlElement(XmlElement element) {
+    final channel = element.getAttribute('channel')?.trim() ?? '';
+    final startRaw = element.getAttribute('start')?.trim() ?? '';
+    if (channel.isEmpty || startRaw.isEmpty) return null;
+    final p = Programme.fromXmlElement(element);
+    return p.stop.isAfter(p.start) ? p : null;
   }
 
-  // 从 Map 转换为对象
-  factory Programme.fromMap(Map<String, dynamic> map) {
-    return Programme(
-      channel: map['channel'] ?? '',
-      start: DateTime.parse(map['start']),
-      stop: DateTime.parse(map['stop']),
-      title: map['title'] ?? '',
-    );
+  static DateTime _parseDateTime(String? dateTimeString) {
+    if (dateTimeString == null || dateTimeString.trim().isEmpty) {
+      return DateTime.utc(1970, 1, 1);
+    }
+    return PlaylistUtil.parseCustomDateTime(dateTimeString);
   }
 }

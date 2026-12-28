@@ -36,19 +36,34 @@ List<SyncPlaylist> selectedPlaylists(ConfigBundle b, SyncSelection s) => b
     .where((p) => !isLocalFilePlaylistUrl(p.url) && s.playlistUrls.contains(p.url))
     .toList();
 
-/// 过滤掉本机已有(同 url)的播放列表。
+/// 过滤掉本机已有(同 url)及包内重复的播放列表。
 List<SyncPlaylist> playlistsToAdd(
   List<SyncPlaylist> picked, {
   required Set<String> existingUrls,
-}) => picked
-    .where((p) => !isLocalFilePlaylistUrl(p.url) && !existingUrls.contains(p.url))
-    .toList();
+}) {
+  final seen = <String>{...existingUrls};
+  final out = <SyncPlaylist>[];
+  for (final p in picked) {
+    if (isLocalFilePlaylistUrl(p.url)) continue;
+    if (seen.add(p.url)) out.add(p);
+  }
+  return out;
+}
 
-/// 过滤掉本机已有(同 id)的收藏。
+/// 过滤掉本机已有(同 id)及包内重复的收藏。
 List<Map<String, dynamic>> favoritesToAdd(
   List<Map<String, dynamic>> picked, {
   required Set<String> existingIds,
-}) => picked.where((f) => !existingIds.contains(f['id'])).toList();
+}) {
+  final seen = <String>{...existingIds};
+  final out = <Map<String, dynamic>>[];
+  for (final f in picked) {
+    final id = f['id'];
+    if (id is! String || id.isEmpty) continue;
+    if (seen.add(id)) out.add(f);
+  }
+  return out;
+}
 
 /// 过滤掉本机已追踪(忽略大小写)的节目关键词。
 List<String> followedTitlesToAdd(

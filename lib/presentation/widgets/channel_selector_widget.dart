@@ -4,14 +4,14 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:xplayer/data/models/channel_model.dart';
 import 'package:xplayer/data/models/programme_model.dart';
+import 'package:xplayer/localization/app_localizations.dart';
 import 'package:xplayer/providers/media_provider.dart';
 import 'package:xplayer/utils/channel_filter.dart';
 import 'package:xplayer/utils/epg_metrics.dart';
-import 'package:xplayer/utils/playlist_util.dart';
-import 'package:xplayer/localization/app_localizations.dart';
 
 const String kAllGroups = '全部';
 const double _kRowH = 64.0;
+final DateFormat _kChannelSelectorTimeFmt = DateFormat('HH:mm');
 
 /// 响应式频道选择器:宽屏=分组|频道(行内正在)|焦点台节目单 三栏;
 /// 窄屏=分组chips + 频道列表(行内正在)+ 行尾 ▸ 弹该台节目单。
@@ -34,8 +34,7 @@ class _ChannelSelectorWidgetState extends State<ChannelSelectorWidget> {
   String _group = kAllGroups;
   late Channel _focused; // 宽屏右栏跟随的台
   final ScrollController _scroll = ScrollController();
-  final Map<String, FocusNode> _nodes =
-      {}; // 按频道 id 稳定持有,避免重建时 dispose 焦点中的 node
+  final Map<String, FocusNode> _nodes = {};
 
   FocusNode _nodeFor(String id) => _nodes.putIfAbsent(id, () => FocusNode());
 
@@ -82,7 +81,7 @@ class _ChannelSelectorWidgetState extends State<ChannelSelectorWidget> {
   }
 
   void _showSheet(Channel c, MediaProvider mp) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color.fromARGB(255, 24, 24, 24),
       builder: (_) => SizedBox(
@@ -94,13 +93,17 @@ class _ChannelSelectorWidgetState extends State<ChannelSelectorWidget> {
               child: Text(
                 c.name.isNotEmpty ? c.name : c.id,
                 style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600),
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             Expanded(
-                child: _NowNextList(channel: c, programmes: mp.programmes)),
+              child: _NowNextList(
+                channelProgrammes: mp.programmesForChannel(c.id),
+              ),
+            ),
           ],
         ),
       ),
@@ -110,9 +113,13 @@ class _ChannelSelectorWidgetState extends State<ChannelSelectorWidget> {
   @override
   Widget build(BuildContext context) {
     final mp = Provider.of<MediaProvider>(context);
-    final groups = [kAllGroups, ...distinctGroups(mp.channels)];
+    final groups = [kAllGroups, ...mp.availableGroups];
     final channels = _channelsFor(mp);
-    final wide = MediaQuery.of(context).size.width >= 720;
+    final mediaQuery = MediaQuery.of(context);
+    final wide = mediaQuery.size.width >= 720;
+    final logoCacheWidth =
+        (30 * mediaQuery.devicePixelRatio).round().clamp(30, 128);
+    final now = DateTime.now();
 
     final channelList = ListView.builder(
       controller: _scroll,
@@ -120,12 +127,14 @@ class _ChannelSelectorWidgetState extends State<ChannelSelectorWidget> {
       itemCount: channels.length,
       itemBuilder: (_, i) {
         final c = channels[i];
+        final currentProg = mp.currentAndNextProgramme(c.id, now).$2;
         return _ChannelRow(
           channel: c,
           selected: c.id == widget.currentChannel.id,
           focused: c.id == _focused.id,
           focusNode: _nodeFor(c.id),
-          programmes: mp.programmes,
+          currentProgramme: currentProg,
+          logoCacheWidth: logoCacheWidth,
           onFocusChange: (has) {
             if (has && _focused.id != c.id) setState(() => _focused = c);
           },
@@ -141,15 +150,19 @@ class _ChannelSelectorWidgetState extends State<ChannelSelectorWidget> {
               SizedBox(
                 width: 140,
                 child: _GroupList(
-                    groups: groups, selected: _group, onSelect: _onGroup),
+                  groups: groups,
+                  selected: _group,
+                  onSelect: _onGroup,
+                ),
               ),
               const VerticalDivider(width: 1, color: Colors.white24),
               Expanded(flex: 3, child: channelList),
               const VerticalDivider(width: 1, color: Colors.white24),
               Expanded(
                 flex: 2,
-                child:
-                    _NowNextList(channel: _focused, programmes: mp.programmes),
+                child: _NowNextList(
+                  channelProgrammes: mp.programmesForChannel(_focused.id),
+                ),
               ),
             ],
           )
@@ -160,8 +173,6 @@ class _ChannelSelectorWidgetState extends State<ChannelSelectorWidget> {
               Expanded(child: channelList),
             ],
           );
-    // InkWell 需要 Material 祖先;showGeneralDialog 内容没有,故包一层透明 Material。
-    // SafeArea:窄屏避免顶部 chips 被状态栏遮挡(宽屏/电视无状态栏时无副作用)。
     return Material(
       type: MaterialType.transparency,
       child: SafeArea(child: body),
@@ -172,12 +183,13 @@ class _ChannelSelectorWidgetState extends State<ChannelSelectorWidget> {
 /// 单个频道行:台标 + 名 + 行内「正在」。用 InkWell(focusNode) 以便遥控器 SELECT 触发 onTap。
 class _ChannelRow extends StatelessWidget {
   final Channel channel;
-  final bool selected; // 当前播放台
-  final bool focused; // D-pad 焦点(由父 _focused 决定高亮)
+  final bool selected;
+  final bool focused;
   final FocusNode focusNode;
-  final List<Programme> programmes;
+  final Programme? currentProgramme;
+  final int logoCacheWidth;
   final VoidCallback onTap;
-  final VoidCallback? onInfoTap; // 窄屏 ▸;宽屏传 null
+  final VoidCallback? onInfoTap;
   final ValueChanged<bool> onFocusChange;
 
   const _ChannelRow({
@@ -185,7 +197,8 @@ class _ChannelRow extends StatelessWidget {
     required this.selected,
     required this.focused,
     required this.focusNode,
-    required this.programmes,
+    required this.currentProgramme,
+    required this.logoCacheWidth,
     required this.onTap,
     required this.onFocusChange,
     this.onInfoTap,
@@ -194,9 +207,7 @@ class _ChannelRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context).primaryColor;
-    final cur = PlaylistUtil.findCurrentAndNextProgramme(
-            programmes, channel.id, DateTime.now())
-        .$2;
+    final cur = currentProgramme;
     final bg = selected
         ? theme.withOpacity(0.85)
         : (focused ? theme.withOpacity(0.5) : Colors.transparent);
@@ -215,9 +226,13 @@ class _ChannelRow extends StatelessWidget {
               child: (channel.logo != null && channel.logo!.isNotEmpty)
                   ? CachedNetworkImage(
                       imageUrl: channel.logo!,
+                      memCacheWidth: logoCacheWidth,
                       fit: BoxFit.contain,
-                      errorWidget: (_, __, ___) => const Icon(Icons.live_tv,
-                          color: Colors.white54, size: 18),
+                      errorWidget: (_, __, ___) => const Icon(
+                        Icons.live_tv,
+                        color: Colors.white54,
+                        size: 18,
+                      ),
                     )
                   : const Icon(Icons.live_tv, color: Colors.white54, size: 18),
             ),
@@ -262,8 +277,11 @@ class _FocusItem extends StatefulWidget {
   final bool selected;
   final VoidCallback onTap;
   final Widget Function(bool focused, bool selected) builder;
-  const _FocusItem(
-      {required this.selected, required this.onTap, required this.builder});
+  const _FocusItem({
+    required this.selected,
+    required this.onTap,
+    required this.builder,
+  });
 
   @override
   State<_FocusItem> createState() => _FocusItemState();
@@ -288,8 +306,11 @@ class _GroupList extends StatelessWidget {
   final List<String> groups;
   final String selected;
   final ValueChanged<String> onSelect;
-  const _GroupList(
-      {required this.groups, required this.selected, required this.onSelect});
+  const _GroupList({
+    required this.groups,
+    required this.selected,
+    required this.onSelect,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -325,8 +346,11 @@ class _GroupChips extends StatelessWidget {
   final List<String> groups;
   final String selected;
   final ValueChanged<String> onSelect;
-  const _GroupChips(
-      {required this.groups, required this.selected, required this.onSelect});
+  const _GroupChips({
+    required this.groups,
+    required this.selected,
+    required this.onSelect,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -356,8 +380,9 @@ class _GroupChips extends StatelessWidget {
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Text(
-                  g == kAllGroups ? AppLocalizations.of(context)!.allGroups : g,
-                  style: const TextStyle(color: Colors.white, fontSize: 13)),
+                g == kAllGroups ? AppLocalizations.of(context)!.allGroups : g,
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+              ),
             ),
           );
         },
@@ -368,18 +393,19 @@ class _GroupChips extends StatelessWidget {
 
 /// 某频道「正在 + 接下来」列表(宽屏右栏 与 窄屏 bottom sheet 共用)。
 class _NowNextList extends StatelessWidget {
-  final Channel channel;
-  final List<Programme> programmes;
-  const _NowNextList({required this.channel, required this.programmes});
+  final List<Programme> channelProgrammes;
+  const _NowNextList({required this.channelProgrammes});
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final items = upcomingProgrammes(programmes, channel.id, now);
+    final items = upcomingFromSorted(channelProgrammes, now);
     if (items.isEmpty) {
       return Center(
-        child: Text(AppLocalizations.of(context)!.noProgramme,
-            style: const TextStyle(color: Colors.white54, fontSize: 13)),
+        child: Text(
+          AppLocalizations.of(context)!.noProgramme,
+          style: const TextStyle(color: Colors.white54, fontSize: 13),
+        ),
       );
     }
     return ListView.builder(
@@ -396,16 +422,20 @@ class _NowNextList extends StatelessWidget {
               if (live)
                 const Padding(
                   padding: EdgeInsets.only(right: 6, top: 2),
-                  child:
-                      Icon(Icons.play_arrow, color: Colors.redAccent, size: 16),
+                  child: Icon(
+                    Icons.play_arrow,
+                    color: Colors.redAccent,
+                    size: 16,
+                  ),
                 ),
               Expanded(
                 child: Text(
-                  '${DateFormat('HH:mm').format(p.start.toLocal())}  ${p.title}',
+                  '${_kChannelSelectorTimeFmt.format(p.start.toLocal())}  ${p.title}',
                   style: TextStyle(
-                      color: live ? Colors.white : Colors.white70,
-                      fontWeight: live ? FontWeight.w600 : FontWeight.normal,
-                      fontSize: 13),
+                    color: live ? Colors.white : Colors.white70,
+                    fontWeight: live ? FontWeight.w600 : FontWeight.normal,
+                    fontSize: 13,
+                  ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),

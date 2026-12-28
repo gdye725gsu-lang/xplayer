@@ -1880,6 +1880,36 @@ abstract class AppLocalizations {
   /// **'Sync & Devices'**
   String get drawerSecSync;
 
+  /// No description provided for @drawerSecSources.
+  ///
+  /// In en, this message translates to:
+  /// **'Sources & Guide'**
+  String get drawerSecSources;
+
+  /// No description provided for @drawerSecPlayback.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback'**
+  String get drawerSecPlayback;
+
+  /// No description provided for @drawerSecInterface.
+  ///
+  /// In en, this message translates to:
+  /// **'Appearance'**
+  String get drawerSecInterface;
+
+  /// No description provided for @drawerSecSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnostics & System'**
+  String get drawerSecSystem;
+
+  /// No description provided for @drawerSecAbout.
+  ///
+  /// In en, this message translates to:
+  /// **'About'**
+  String get drawerSecAbout;
+
   /// No description provided for @icloudSync.
   ///
   /// In en, this message translates to:

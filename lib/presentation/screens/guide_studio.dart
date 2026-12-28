@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,8 +9,10 @@ import 'package:xplayer/presentation/screens/player.dart';
 import 'package:xplayer/providers/media_provider.dart';
 import 'package:xplayer/services/guide_catalog.dart';
 import 'package:xplayer/services/sync/icloud_sync_controller.dart';
+import 'package:xplayer/shared/components/dpad_escapable.dart';
 import 'package:xplayer/shared/theme/app_tokens.dart';
 import 'package:xplayer_storekit/xplayer_storekit.dart';
+
 import 'pro_membership.dart';
 
 class GuideStudioScreen extends StatelessWidget {
@@ -48,6 +51,9 @@ class _StudioState extends State<_Studio> {
   bool _loadedKeywords = false;
   late int _tab = widget.startWithShows ? 1 : 0;
   Timer? _clock;
+  Timer? _searchDebounce;
+  String _debouncedChannelQuery = '';
+  String _debouncedShowQuery = '';
 
   @override
   void initState() {
@@ -140,6 +146,45 @@ class _StudioState extends State<_Studio> {
     }
   }
 
+  void _onSearchChanged(String raw) {
+    _searchDebounce?.cancel();
+    // 清空时立即刷新列表和清除按钮,输入过程中节流 120ms 避免对十万级 EPG 逐键全量扫描
+    if (raw.isEmpty) {
+      setState(() {
+        if (_tab == 0) {
+          _debouncedChannelQuery = '';
+        } else {
+          _debouncedShowQuery = '';
+        }
+      });
+      return;
+    }
+    // 首个字符切换清除按钮/追踪按钮显隐时立刻触发一次轻量状态同步
+    if ((_tab == 0 && _debouncedChannelQuery.isEmpty) ||
+        (_tab == 1 && _debouncedShowQuery.isEmpty)) {
+      setState(() {});
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 120), () {
+      if (!mounted) return;
+      setState(() {
+        _debouncedChannelQuery = _channels.text;
+        _debouncedShowQuery = _shows.text;
+      });
+    });
+  }
+
+  void _clearSearch(TextEditingController controller) {
+    _searchDebounce?.cancel();
+    setState(() {
+      controller.clear();
+      if (_tab == 0) {
+        _debouncedChannelQuery = '';
+      } else {
+        _debouncedShowQuery = '';
+      }
+    });
+  }
+
   void _play(GuideChannel entry) {
     Navigator.push(
       context,
@@ -155,6 +200,7 @@ class _StudioState extends State<_Studio> {
   @override
   void dispose() {
     _clock?.cancel();
+    _searchDebounce?.cancel();
     _shows.dispose();
     _channels.dispose();
     super.dispose();
@@ -212,31 +258,47 @@ class _StudioState extends State<_Studio> {
                       ),
                     ],
                     selected: {_tab},
-                    onSelectionChanged: (s) => setState(() => _tab = s.first),
+                    onSelectionChanged: (s) {
+                      _searchDebounce?.cancel();
+                      setState(() {
+                        _tab = s.first;
+                        _debouncedChannelQuery = _channels.text;
+                        _debouncedShowQuery = _shows.text;
+                      });
+                    },
                   ),
                 ),
                 if (_tab < 2)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: TextField(
-                      controller: controller,
-                      onChanged: (_) => setState(() {}),
-                      textInputAction: TextInputAction.search,
-                      decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.search),
-                        labelText: _tab == 0
-                            ? l.proChannelQuery
-                            : l.proShowQuery,
-                        border: const OutlineInputBorder(),
-                        suffixIcon: controller.text.isEmpty
-                            ? null
-                            : IconButton(
-                                icon: const Icon(Icons.clear),
-                                tooltip: MaterialLocalizations.of(
-                                  context,
-                                ).deleteButtonTooltip,
-                                onPressed: () => setState(controller.clear),
-                              ),
+                    child: DpadEscapable(
+                      child: TextField(
+                        controller: controller,
+                        onChanged: _onSearchChanged,
+                        onSubmitted: (_) {
+                          _searchDebounce?.cancel();
+                          setState(() {
+                            _debouncedChannelQuery = _channels.text;
+                            _debouncedShowQuery = _shows.text;
+                          });
+                        },
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(Icons.search),
+                          labelText: _tab == 0
+                              ? l.proChannelQuery
+                              : l.proShowQuery,
+                          border: const OutlineInputBorder(),
+                          suffixIcon: controller.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.clear),
+                                  tooltip: MaterialLocalizations.of(
+                                    context,
+                                  ).deleteButtonTooltip,
+                                  onPressed: () => _clearSearch(controller),
+                                ),
+                        ),
                       ),
                     ),
                   ),
@@ -294,8 +356,8 @@ class _StudioState extends State<_Studio> {
                   child: (_tab == 2 && !store.canUsePro)
                       ? _trackerGate(l)
                       : catalog == null
-                      ? (_working ? const SizedBox() : _empty(l.proPartial))
-                      : _results(catalog, programmes, l),
+                          ? (_working ? const SizedBox() : _empty(l.proPartial))
+                          : _results(catalog, programmes, l),
                 ),
               ],
             ),
@@ -306,41 +368,45 @@ class _StudioState extends State<_Studio> {
   }
 
   Widget _trackerGate(AppLocalizations l) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(28),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.bookmark_added_outlined, size: 44, color: AppTokens.brand),
-            const SizedBox(height: 12),
-            Text(
-              l.proTrackerGateHint,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70, height: 1.45),
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.bookmark_added_outlined,
+                  size: 44,
+                  color: AppTokens.brand,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  l.proTrackerGateHint,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, height: 1.45),
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: () => unawaited(ensureProAccess(context)),
+                  child: Text(l.proBrowsePlans),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: () => unawaited(ensureProAccess(context)),
-              child: Text(l.proBrowsePlans),
-            ),
-          ],
+          ),
         ),
-      ),
-    ),
-  );
+      );
 
   Widget _empty(String text) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(28),
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: Colors.white70),
-      ),
-    ),
-  );
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white70),
+          ),
+        ),
+      );
 
   Widget _results(
     GuideCatalog catalog,
@@ -350,7 +416,7 @@ class _StudioState extends State<_Studio> {
     if (_tab == 2 && _followed.isEmpty) return _empty(l.proNoFollowing);
     if (catalog.channels.isEmpty) return _empty(l.proEmptyLibrary);
     if (_tab == 0) {
-      final channels = catalog.findChannels(_channels.text);
+      final channels = catalog.findChannels(_debouncedChannelQuery);
       if (channels.isEmpty) return _empty(l.proNoMatches);
       return ListView.builder(
         itemCount: channels.length,
@@ -368,7 +434,7 @@ class _StudioState extends State<_Studio> {
     final now = DateTime.now();
     final shows = catalog.findShows(
       programmes,
-      _tab == 2 ? _followed : [_shows.text],
+      _tab == 2 ? _followed : [_debouncedShowQuery],
       now,
     );
     if (shows.isEmpty) {
@@ -376,20 +442,22 @@ class _StudioState extends State<_Studio> {
         programmes.isEmpty
             ? l.proNoGuide
             : _tab == 2
-            ? l.proFollowEmpty
-            : l.proNoMatches,
+                ? l.proFollowEmpty
+                : l.proNoMatches,
       );
     }
     final dates = MaterialLocalizations.of(context);
+    final use24h = MediaQuery.alwaysUse24HourFormatOf(context);
     String time(DateTime t) => dates.formatTimeOfDay(
-      TimeOfDay.fromDateTime(t.toLocal()),
-      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-    );
+          TimeOfDay.fromDateTime(t.toLocal()),
+          alwaysUse24HourFormat: use24h,
+        );
     return ListView.builder(
       itemCount: shows.length,
       itemBuilder: (_, i) {
         final p = shows[i];
-        final c = catalog.byId[p.channel.toLowerCase()]!;
+        final c = catalog.byId[p.channel.toLowerCase()];
+        if (c == null) return const SizedBox.shrink();
         final live = !p.start.isAfter(now);
         return ListTile(
           title: Text(p.title),

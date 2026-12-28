@@ -7,22 +7,11 @@
  */
 package com.tntlikely.libmpv_xplayer;
 
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Objects;
-import java.io.InputStream;
-import java.io.BufferedReader;
-import java.util.regex.Pattern;
-import java.io.InputStreamReader;
-import java.util.zip.GZIPInputStream;
-
-import android.util.Log;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import androidx.annotation.NonNull;
-import android.content.res.AssetManager;
 
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.plugin.common.MethodChannel;
@@ -71,8 +60,10 @@ public class LibmpvXplayerPlugin implements FlutterPlugin {
 
     @Override
     public void onDetachedFromEngine(@NonNull FlutterPluginBinding binding) {
-        compatibilityChannel.setMethodCallHandler(null);
-        compatibilityChannel = null;
+        if (compatibilityChannel != null) {
+            compatibilityChannel.setMethodCallHandler(null);
+            compatibilityChannel = null;
+        }
         Log.i("media_kit", "package:libmpv_xplayer detached.");
     }
 }

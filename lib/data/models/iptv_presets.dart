@@ -12,14 +12,10 @@ class IptvPreset {
   /// 上游 m3u 地址。
   final String url;
 
-  /// 可选的 EPG 地址（多数 iptv-org 列表会在 m3u 头部带 x-tvg-url，可留空）。
-  final String? epgUrl;
-
   const IptvPreset({
     required this.nameKey,
     required this.fallbackName,
     required this.url,
-    this.epgUrl,
   });
 }
 

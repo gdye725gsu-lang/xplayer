@@ -31,8 +31,9 @@ class NativePlayerBackend implements XPlayerBackend {
 
   @override
   Future<List<AudioTrack>> getAudioTracks() async {
+    if (_disposed) return const [];
     final list = await _method.invokeMethod<List<dynamic>>('getAudioTracks');
-    if (list == null) return [];
+    if (list == null || _disposed) return const [];
     return list.map((e) {
       final m = Map<String, dynamic>.from(e as Map);
       return AudioTrack(
@@ -47,11 +48,14 @@ class NativePlayerBackend implements XPlayerBackend {
   }
 
   @override
-  Future<void> selectAudioTrack(String id) =>
-      _method.invokeMethod('selectAudioTrack', {'id': id});
+  Future<void> selectAudioTrack(String id) async {
+    if (_disposed) return;
+    await _method.invokeMethod('selectAudioTrack', {'id': id});
+  }
 
   @override
   Future<void> setSurfaceBounds(Rect? rect, double dpr) async {
+    if (_disposed) return;
     if (rect == null) {
       await _method.invokeMethod('setSurfaceBounds', {'fullscreen': true});
     } else {
@@ -69,6 +73,7 @@ class NativePlayerBackend implements XPlayerBackend {
     String url, {
     Map<String, String> headers = const {},
   }) async {
+    if (_disposed) throw StateError('Playback cancelled');
     final source = PlaybackSource.parse(url, headers: headers);
     final profile = BufferProfile.forUrl(url);
     await _method.invokeMethod('setSurfaceShown', true);
@@ -171,26 +176,47 @@ class NativePlayerBackend implements XPlayerBackend {
   }
 
   @override
-  Future<void> play() => _method.invokeMethod('play');
-  @override
-  Future<void> pause() => _method.invokeMethod('pause');
-  @override
-  Future<void> seekTo(Duration position) =>
-      _method.invokeMethod('seekTo', {'ms': position.inMilliseconds});
+  Future<void> play() async {
+    if (_disposed) return;
+    await _method.invokeMethod('play');
+  }
 
   @override
-  Future<void> dispose() async {
+  Future<void> pause() async {
+    if (_disposed) return;
+    await _method.invokeMethod('pause');
+  }
+
+  @override
+  Future<void> seekTo(Duration position) async {
+    if (_disposed) return;
+    await _method.invokeMethod('seekTo', {'ms': position.inMilliseconds});
+  }
+
+  Future<void>? _disposal;
+
+  @override
+  Future<void> dispose() => _disposal ??= _dispose();
+
+  Future<void> _dispose() async {
     if (_disposed) return;
     _disposed = true;
     if (!(_ready?.isCompleted ?? true)) {
       _ready!.completeError(StateError('Playback cancelled'));
     }
-    await _sub?.cancel();
-    _sub = null;
-    await _method.invokeMethod('setSurfaceShown', false);
-    await _method.invokeMethod('release');
-    _notifier.dispose();
-    _diag.dispose();
+    try {
+      await _sub?.cancel();
+      _sub = null;
+      try {
+        await _method.invokeMethod('setSurfaceShown', false);
+      } catch (_) {}
+      try {
+        await _method.invokeMethod('release');
+      } catch (_) {}
+    } finally {
+      _notifier.dispose();
+      _diag.dispose();
+    }
   }
 
   @override

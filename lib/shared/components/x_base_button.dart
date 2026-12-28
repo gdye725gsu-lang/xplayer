@@ -1,39 +1,39 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/gestures.dart';
-
-typedef VoidCallback = void Function();
 
 typedef ChildCallback = Widget Function(bool isFocus);
 
 class XBaseButton extends StatefulWidget {
   final ChildCallback child;
   final VoidCallback? onPressed;
-  final VoidCallback? onMore; // 新增的回调函数
+  final VoidCallback? onMore;
   final String? tooltipMessage;
-  final ValueChanged<bool>? onFocusChange; // 新增的焦点变化回调
+  final ValueChanged<bool>? onFocusChange;
   final FocusNode? focusNode;
   // 方向键回调（TV 遥控）
   final VoidCallback? onArrowUp;
   final VoidCallback? onArrowDown;
   final VoidCallback? onArrowLeft;
   final VoidCallback? onArrowRight;
+
   /// 菜单键(MENU/contextMenu)是否触发 onMore。默认 true;
   /// 设 false 时菜单键不被本按钮消费(可让上层用菜单键做别的,如"回到在播小窗"),
   /// onMore 仍可通过长按 OK 触发。
   final bool menuKeyAsMore;
+
   /// 挂载时自动获取焦点(TV:弹窗打开后焦点落到当前项/默认按钮)
   final bool autofocus;
 
   const XBaseButton({
-    Key? key,
+    super.key,
     required this.child,
     this.onPressed,
-    this.onMore, // 可选的更多操作回调
-    this.tooltipMessage, // 可选的 Tooltip 消息
-    this.onFocusChange, // 焦点变化时的回调
+    this.onMore,
+    this.tooltipMessage,
+    this.onFocusChange,
     this.focusNode,
     this.onArrowUp,
     this.onArrowDown,
@@ -41,80 +41,70 @@ class XBaseButton extends StatefulWidget {
     this.onArrowRight,
     this.menuKeyAsMore = true,
     this.autofocus = false,
-  }) : super(key: key);
+  });
 
   @override
   State<XBaseButton> createState() => _XBaseButtonState();
-
-  // 添加一个静态方法，用于从 GlobalKey 调用 requestFocus 方法
-  static void requestFocus(GlobalKey<State<XBaseButton>> key) {
-    final state = key.currentState as _XBaseButtonState?;
-    state?.requestFocus();
-  }
 }
 
-class _XBaseButtonState extends State<XBaseButton> with WidgetsBindingObserver {
-  late final FocusNode _focusNode;
-  bool _isFocus = false;
+class _XBaseButtonState extends State<XBaseButton> {
+  late FocusNode _focusNode;
+  bool _ownsFocusNode = false;
   bool _isHovered = false;
+  DateTime? _pressStart;
   final GlobalKey<TooltipState> _tooltipKey = GlobalKey<TooltipState>();
 
   @override
   void initState() {
     super.initState();
-    _focusNode = widget.focusNode ?? FocusNode();
-    // initialize isFocus from the focus node's current state so that when an
-    // external FocusNode is passed and already focused, the visual state
-    // reflects it immediately.
-    _isFocus = _focusNode.hasFocus || _isHovered;
+    _attachFocusNode(widget.focusNode);
+  }
 
-    WidgetsBinding.instance.addObserver(this);
+  @override
+  void didUpdateWidget(covariant XBaseButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focusNode != oldWidget.focusNode) {
+      _detachFocusNode();
+      _attachFocusNode(widget.focusNode);
+    }
+  }
 
-    _focusNode.addListener(() {
-      setState(() {
-        _isFocus = _focusNode.hasFocus || _isHovered;
-      });
-      if (widget.tooltipMessage != null) {
-        // 当获得焦点时显示 Tooltip
-        _toggleTooltip(_isFocus);
-      }
-      // 触发 onFocusChange 回调
-      if (widget.onFocusChange != null) {
-        widget.onFocusChange!(_isFocus);
-      }
-    });
+  void _attachFocusNode(FocusNode? externalNode) {
+    if (externalNode != null) {
+      _focusNode = externalNode;
+      _ownsFocusNode = false;
+    } else {
+      _focusNode = FocusNode();
+      _ownsFocusNode = true;
+    }
+    _focusNode.addListener(_onFocusNodeChanged);
+  }
+
+  void _detachFocusNode() {
+    _focusNode.removeListener(_onFocusNodeChanged);
+    if (_ownsFocusNode) {
+      _focusNode.dispose();
+      _ownsFocusNode = false;
+    }
+  }
+
+  void _onFocusNodeChanged() {
+    if (!mounted) return;
+    setState(() {});
+    final focused = _focusNode.hasFocus || _isHovered;
+    if (widget.tooltipMessage != null) {
+      _toggleTooltip(focused);
+    }
+    widget.onFocusChange?.call(focused);
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    if (widget.focusNode == null) {
-      _focusNode.dispose();
-    }
+    _detachFocusNode();
     super.dispose();
   }
 
-  // Note: Ancestor-focus subscription removed. Focus ownership should be
-  // explicit: pass a FocusNode into this widget when external control is
-  // needed. Internally-created FocusNode will be disposed by this state.
-
-  DateTime? start;
-
-  /// 更新或重置按下时间
-  void updateStart(DateTime? time) {
-    setState(() {
-      if (time != null) {
-        // 如果传入非空时间，则更新按下时间
-        start = time;
-      } else {
-        // 如果传入 null，则重置按下时间
-        start = null;
-      }
-    });
-  }
-
   void _handleKeyPress(RawKeyEvent event) {
-    // 方向键
     if (event is RawKeyDownEvent) {
       if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
           widget.onArrowUp != null) {
@@ -136,71 +126,66 @@ class _XBaseButtonState extends State<XBaseButton> with WidgetsBindingObserver {
         widget.onArrowRight!();
         return;
       }
-    }
-    // 记录按下时间
-    if (event is RawKeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.select) {
-      if (start == null) {
-        updateStart(DateTime.now());
+      if (event.logicalKey == LogicalKeyboardKey.select) {
+        _pressStart ??= DateTime.now();
+        return;
+      }
+      // TV端菜单事件(仅在按下且非长按重复帧触发一次,避免按下+抬起重复触发两次)
+      if (widget.onMore != null &&
+          widget.menuKeyAsMore &&
+          !event.repeat &&
+          event.logicalKey == LogicalKeyboardKey.contextMenu) {
+        widget.onMore!();
+        return;
+      }
+      // 桌面与外接键盘回车确认(仅在按下且非自动连发时触发一次)
+      if (!event.repeat &&
+          (Platform.isWindows ||
+              Platform.isMacOS ||
+              Platform.isLinux ||
+              Platform.isAndroid) &&
+          (event.logicalKey == LogicalKeyboardKey.enter ||
+              event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+        widget.onPressed?.call();
+        return;
       }
     }
-    // TV端菜单事件(menuKeyAsMore=false 时不消费菜单键,留给上层做"回到在播"等)
-    if (widget.onMore != null &&
-        widget.menuKeyAsMore &&
-        (event.logicalKey == LogicalKeyboardKey.contextMenu)) {
-      widget.onMore!();
-    }
 
-    // 模拟TV端长按事件
+    // 模拟 TV 端 OK 键短按 / 长按事件
     if (event is RawKeyUpEvent &&
         event.logicalKey == LogicalKeyboardKey.select) {
+      final start = _pressStart;
       if (start == null) return;
+      _pressStart = null;
 
-      int duration = DateTime.now().difference(start!).inMilliseconds;
-      bool longPress = duration > 500;
+      final duration = DateTime.now().difference(start).inMilliseconds;
+      final longPress = duration > 500;
 
       if (longPress && widget.onMore != null) {
         widget.onMore!();
-      }
-      if (!longPress && widget.onPressed != null) {
+      } else if (!longPress && widget.onPressed != null) {
         widget.onPressed!();
-      }
-
-      updateStart(null);
-    }
-
-    if (Platform.isWindows || Platform.isMacOS) {
-      if (event.logicalKey == LogicalKeyboardKey.enter ||
-          event.logicalKey == LogicalKeyboardKey.numpadEnter) {
-        if (widget.onPressed != null) {
-          widget.onPressed!();
-        }
       }
     }
   }
 
   void _handleTap() {
-    if (widget.onPressed != null) {
-      widget.onPressed!();
-    }
+    widget.onPressed?.call();
   }
 
   void _handleLongPress() {
-    if (widget.onMore != null) {
-      widget.onMore!();
-    }
+    widget.onMore?.call();
   }
 
   void _handleRightClick(PointerDownEvent event) {
     if (event.kind == PointerDeviceKind.mouse &&
         event.buttons == kSecondaryMouseButton) {
-      if (widget.onMore != null) {
-        widget.onMore!();
-      }
+      widget.onMore?.call();
     }
   }
 
   void _toggleTooltip(bool show) {
+    if (widget.tooltipMessage == null) return;
     if (show) {
       _tooltipKey.currentState?.ensureTooltipVisible();
     } else {
@@ -210,28 +195,23 @@ class _XBaseButtonState extends State<XBaseButton> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final bool isFocus = _focusNode.hasFocus || _isHovered;
     final Widget content = MouseRegion(
       onEnter: (_) {
-        setState(() {
-          _isHovered = true;
-          _isFocus = true; // 鼠标悬停时也视为聚焦
-        });
-        _toggleTooltip(true); // 鼠标悬停时显示 Tooltip
+        if (!_isHovered) {
+          setState(() => _isHovered = true);
+        }
+        _toggleTooltip(true);
       },
       onExit: (_) {
-        setState(() {
-          _isHovered = false;
-          _isFocus = _focusNode.hasFocus; // 只有当键盘聚焦时才保持聚焦状态
-        });
-        _toggleTooltip(false); // 鼠标移出时隐藏 Tooltip
+        if (_isHovered) {
+          setState(() => _isHovered = false);
+        }
+        _toggleTooltip(false);
       },
-      child: Builder(builder: (context) {
-        final bool isFocus = _focusNode.hasFocus || _isHovered;
-        return widget.child(isFocus);
-      }),
+      child: widget.child(isFocus),
     );
 
-    // 如果提供了 tooltipMessage，则包裹在 Tooltip 中，并设置为手动触发
     final Widget contentWithTooltip = widget.tooltipMessage != null
         ? Tooltip(
             key: _tooltipKey,
@@ -245,7 +225,7 @@ class _XBaseButtonState extends State<XBaseButton> with WidgetsBindingObserver {
 
     return GestureDetector(
       onTap: _handleTap,
-      onLongPress: _handleLongPress, // 触控屏长按
+      onLongPress: _handleLongPress,
       child: RawKeyboardListener(
         focusNode: _focusNode,
         autofocus: widget.autofocus,
@@ -256,10 +236,5 @@ class _XBaseButtonState extends State<XBaseButton> with WidgetsBindingObserver {
         ),
       ),
     );
-  }
-
-  /// 公开的方法，允许外部请求焦点
-  void requestFocus() {
-    _focusNode.requestFocus();
   }
 }

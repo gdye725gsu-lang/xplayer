@@ -48,6 +48,9 @@ class NativeVideoEngine(
     private var droppedFrames = 0
     private var rebufferCount = 0
     private var hasReachedReady = false
+    private var lastProfile: String? = null
+    private var lastHeaders: Map<String, String>? = null
+    private var lastBuffer: List<Int>? = null
 
     companion object {
         const val METHOD_CHANNEL = "native_player"
@@ -151,7 +154,19 @@ class NativeVideoEngine(
         main.post {
             ensureSurface()
             droppedFrames = 0; rebufferCount = 0; hasReachedReady = false
-            if (player == null) player = buildPlayer(profile, headers, buffer)
+            val resolvedBuffer = bufferDurations(profile, buffer).toList()
+            if (player != null &&
+                (profile != lastProfile || headers != lastHeaders || resolvedBuffer != lastBuffer)
+            ) {
+                player?.release()
+                player = null
+            }
+            if (player == null) {
+                player = buildPlayer(profile, headers, buffer)
+                lastProfile = profile
+                lastHeaders = HashMap(headers)
+                lastBuffer = resolvedBuffer
+            }
             val p = player!!
             surfaceView?.holder?.surface?.let { p.setVideoSurface(it) }
             p.setMediaItem(MediaItem.Builder().setUri(url).setMimeType(mimeType).build())
@@ -437,6 +452,9 @@ class NativeVideoEngine(
         main.post {
             positionPoller?.let { main.removeCallbacks(it) }
             player?.release(); player = null
+            lastProfile = null
+            lastHeaders = null
+            lastBuffer = null
             aspectFrame?.let { container.removeView(it) }
             aspectFrame = null
             surfaceView = null

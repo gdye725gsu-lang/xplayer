@@ -33,8 +33,10 @@ class EpgMetrics {
   }
 
   /// 窗口 = [min(节目最早, 今天00:00), max(节目最晚, 今天24:00)]
-  factory EpgMetrics.fromProgrammes(List<Programme> programmes,
-      {DateTime? now}) {
+  factory EpgMetrics.fromProgrammes(
+    List<Programme> programmes, {
+    DateTime? now,
+  }) {
     final n = now ?? DateTime.now();
     final todayStart = DateTime(n.year, n.month, n.day);
     var start = todayStart;
@@ -49,9 +51,22 @@ class EpgMetrics {
 
 /// 当前播放列表里「有 EPG」的频道(存在 programme.channel == channel.id)。
 List<Channel> channelsWithEpg(
-    List<Channel> channels, List<Programme> programmes) {
+  List<Channel> channels,
+  List<Programme> programmes,
+) {
   final ids = programmes.map((p) => p.channel.toLowerCase()).toSet();
   return channels.where((c) => ids.contains(c.id.toLowerCase())).toList();
+}
+
+/// 基于已构建索引 O(N) 过滤出有 EPG 的频道。
+List<Channel> channelsWithIndexedEpg(
+  List<Channel> channels,
+  Map<String, List<Programme>> programmesByChannel,
+) {
+  if (programmesByChannel.isEmpty) return const [];
+  return channels
+      .where((c) => programmesByChannel.containsKey(c.id.toLowerCase()))
+      .toList();
 }
 
 /// 某频道的节目,按 start 升序。
@@ -66,12 +81,41 @@ List<Programme> programmesFor(List<Programme> all, String channelId) {
 bool isLive(Programme p, DateTime now) =>
     !p.start.isAfter(now) && p.stop.isAfter(now);
 
+/// 从按 start 升序排列的单频道节目列表中用二分定位从 [now] 起的「正在 + 后续」节目。
+List<Programme> upcomingFromSorted(
+  List<Programme> sortedChannelProgrammes,
+  DateTime now, {
+  int count = 8,
+}) {
+  if (sortedChannelProgrammes.isEmpty || count <= 0) return const [];
+  var lo = 0;
+  var hi = sortedChannelProgrammes.length;
+  while (lo < hi) {
+    final mid = (lo + hi) >> 1;
+    if (!sortedChannelProgrammes[mid].stop.isAfter(now)) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  final out = <Programme>[];
+  for (var i = lo;
+      i < sortedChannelProgrammes.length && out.length < count;
+      i++) {
+    final p = sortedChannelProgrammes[i];
+    if (p.stop.isAfter(now)) {
+      out.add(p);
+    }
+  }
+  return out;
+}
+
 /// 某频道从 [now] 起「正在 + 后续」节目(丢弃已结束的),按 start 升序,最多 count 条。
-List<Programme> upcomingProgrammes(List<Programme> all, String channelId,
-    DateTime now,
-    {int count = 8}) {
-  final list = programmesFor(all, channelId)
-      .where((p) => p.stop.isAfter(now))
-      .toList();
-  return list.length > count ? list.sublist(0, count) : list;
+List<Programme> upcomingProgrammes(
+  List<Programme> all,
+  String channelId,
+  DateTime now, {
+  int count = 8,
+}) {
+  return upcomingFromSorted(programmesFor(all, channelId), now, count: count);
 }

@@ -14,42 +14,40 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
     skipCheckArgs: true
   )
 
-  init(
+  init?(
     handle: OpaquePointer,
     updateCallback: @escaping UpdateCallback
   ) {
+    guard let context = OpenGLESHelpers.createContext() else { return nil }
+    guard let textureCache = OpenGLESHelpers.createTextureCache(context) else {
+      OpenGLESHelpers.deleteContext(context)
+      return nil
+    }
     self.handle = handle
     self.updateCallback = updateCallback
-    self.context = OpenGLESHelpers.createContext()
-    self.textureCache = OpenGLESHelpers.createTextureCache(context)
+    self.context = context
+    self.textureCache = textureCache
 
     super.init()
 
-    self.initMPV()
+    guard self.initMPV() else { return nil }
   }
 
   deinit {
     disposePixelBuffer()
     disposeMPV()
     OpenGLESHelpers.deleteTextureCache(textureCache)
-
-    // Deleting the context may cause potential RAM or VRAM memory leaks, as it
-    // is used in the `deinit` method of the `TextureGLESContext`.
-    // Potential fix: use a counter, and delete it only when the counter reaches
-    // zero
     OpenGLESHelpers.deleteContext(context)
   }
 
   public func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
-    let textureContext = textureContexts.current
-    if textureContext == nil {
+    guard let textureContext = textureContexts.current else {
       return nil
     }
-
-    return Unmanaged.passRetained(textureContext!.pixelBuffer)
+    return Unmanaged.passRetained(textureContext.pixelBuffer)
   }
 
-  private func initMPV() {
+  private func initMPV() -> Bool {
     EAGLContext.setCurrent(context)
     defer {
       OpenGLESHelpers.checkError("initMPV")
@@ -60,8 +58,7 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
       mutating: (MPV_RENDER_API_TYPE_OPENGL as NSString).utf8String
     )
     var procAddress = mpv_opengl_init_params(
-      get_proc_address: {
-        (ctx, name) in
+      get_proc_address: { (ctx, name) in
         return TextureHW.getProcAddress(ctx, name)
       },
       get_proc_address_ctx: nil
@@ -81,20 +78,23 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
       ]
     }
 
-    MPVHelpers.checkError(
-      mpv_render_context_create(&renderContext, handle, &params)
-    )
+    let status = mpv_render_context_create(&renderContext, handle, &params)
+    guard MPVHelpers.checkError(status), let renderContext = renderContext else {
+      return false
+    }
 
     mpv_render_context_set_update_callback(
       renderContext,
       { (ctx) in
-        let that = unsafeBitCast(ctx, to: TextureHW.self)
+        guard let ctx = ctx else { return }
+        let that = Unmanaged<TextureHW>.fromOpaque(ctx).takeUnretainedValue()
         DispatchQueue.main.async {
           that.updateCallback()
         }
       },
       UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
     )
+    return true
   }
 
   private func disposeMPV() {
@@ -104,8 +104,11 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
       EAGLContext.setCurrent(nil)
     }
 
-    mpv_render_context_set_update_callback(renderContext, nil, nil)
-    mpv_render_context_free(renderContext)
+    if let renderContext = renderContext {
+      mpv_render_context_set_update_callback(renderContext, nil, nil)
+      mpv_render_context_free(renderContext)
+      self.renderContext = nil
+    }
   }
 
   public func resize(_ size: CGSize) {
@@ -120,24 +123,15 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
   private func createPixelBuffer(_ size: CGSize) {
     disposePixelBuffer()
 
+    let contexts = (0..<3).compactMap { _ in
+      TextureGLESContext(
+        context: context,
+        textureCache: textureCache,
+        size: size
+      )
+    }
     textureContexts.reinit(
-      objects: [
-        TextureGLESContext(
-          context: context,
-          textureCache: textureCache,
-          size: size
-        ),
-        TextureGLESContext(
-          context: context,
-          textureCache: textureCache,
-          size: size
-        ),
-        TextureGLESContext(
-          context: context,
-          textureCache: textureCache,
-          size: size
-        ),
-      ],
+      objects: contexts,
       skipCheckArgs: true
     )
   }
@@ -147,8 +141,8 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
   }
 
   public func render(_ size: CGSize) {
-    let textureContext = textureContexts.nextAvailable()
-    if textureContext == nil {
+    guard let renderContext = renderContext,
+          let textureContext = textureContexts.nextAvailable() else {
       return
     }
 
@@ -158,13 +152,13 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
       EAGLContext.setCurrent(nil)
     }
 
-    glBindFramebuffer(GLenum(GL_FRAMEBUFFER), textureContext!.frameBuffer)
+    glBindFramebuffer(GLenum(GL_FRAMEBUFFER), textureContext.frameBuffer)
     defer {
       glBindFramebuffer(GLenum(GL_FRAMEBUFFER), 0)
     }
 
     var fbo = mpv_opengl_fbo(
-      fbo: Int32(textureContext!.frameBuffer),
+      fbo: Int32(textureContext.frameBuffer),
       w: Int32(size.width),
       h: Int32(size.height),
       internal_format: 0
@@ -180,13 +174,14 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
 
     glFlush()
 
-    textureContexts.pushAsReady(textureContext!)
+    textureContexts.pushAsReady(textureContext)
   }
 
   static private func getProcAddress(
     _ ctx: UnsafeMutableRawPointer?,
     _ name: UnsafePointer<Int8>?
   ) -> UnsafeMutableRawPointer? {
+    guard let name = name else { return nil }
     let symbol: CFString = CFStringCreateWithCString(
       kCFAllocatorDefault,
       name,
