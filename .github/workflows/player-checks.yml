@@ -63,13 +63,21 @@ jobs:
         run: |
           flutter test packages/libmpv_xplayer/test packages/xplayer_player/test
           if ! flutter test -r expanded > "${RUNNER_TEMP}/flutter-test.log" 2>&1; then
-            cat "${RUNNER_TEMP}/flutter-test.log"
-            {
-              echo "### Failed Flutter Tests"
-              echo '```text'
-              grep -E '\[E\]|Expected:|Actual:|Exception|Error|package:xplayer' -B 2 -A 6 "${RUNNER_TEMP}/flutter-test.log" | tail -n 160 || tail -n 160 "${RUNNER_TEMP}/flutter-test.log"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+            python3 - <<'PY'
+          import os, pathlib
+          text = pathlib.Path(os.environ["RUNNER_TEMP"], "flutter-test.log").read_text(errors="replace")
+          print(text)
+          blocks = []
+          lines = text.splitlines()
+          for idx, line in enumerate(lines):
+              if "[E]" in line:
+                  start = max(0, idx - 2)
+                  end = min(len(lines), idx + 12)
+                  blocks.append("\n".join(lines[start:end]))
+          summary = "\n---\n".join(blocks) if blocks else "\n".join(lines[-40:])
+          escaped = summary.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=FlutterTestFailures::{escaped}")
+          PY
             exit 1
           fi
           cat "${RUNNER_TEMP}/flutter-test.log"
