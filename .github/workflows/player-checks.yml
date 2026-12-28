@@ -62,4 +62,14 @@ jobs:
       - name: Test playback packages and host application
         run: |
           flutter test packages/libmpv_xplayer/test packages/xplayer_player/test
-          flutter test
+          if ! flutter test -r expanded > "${RUNNER_TEMP}/flutter-test.log" 2>&1; then
+            cat "${RUNNER_TEMP}/flutter-test.log"
+            {
+              echo "### Failed Flutter Tests"
+              echo '```text'
+              grep -E '\[E\]|Expected:|Actual:|Exception|Error|package:xplayer' -B 2 -A 6 "${RUNNER_TEMP}/flutter-test.log" | tail -n 160 || tail -n 160 "${RUNNER_TEMP}/flutter-test.log"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          cat "${RUNNER_TEMP}/flutter-test.log"

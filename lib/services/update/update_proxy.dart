@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show ServicesBinding;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 在线更新与直播源拉取使用的 HTTP 代理（`host:port`）。
@@ -22,6 +23,7 @@ class UpdateProxy {
 
   static Future<SharedPreferences?> _tryPrefs() async {
     try {
+      ServicesBinding.instance;
       return await SharedPreferences.getInstance();
     } catch (_) {
       return null;
