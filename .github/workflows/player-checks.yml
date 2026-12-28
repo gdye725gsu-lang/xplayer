@@ -59,5 +59,7 @@ jobs:
           flutter analyze packages/xplayer_player
       - name: Check native downloads and source packaging
         run: python -m unittest discover -s tool -p 'test_*.py'
-      - name: Test playback packages and host adapters
-        run: flutter test packages/libmpv_xplayer/test packages/xplayer_player/test test/player
+      - name: Test playback packages and host application
+        run: |
+          flutter test packages/libmpv_xplayer/test packages/xplayer_player/test
+          flutter test
