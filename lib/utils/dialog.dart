@@ -1,3 +1,4 @@
+import 'dart:async' show FutureOr;
 import 'package:flutter/material.dart';
 import 'package:xplayer/localization/app_localizations.dart';
 import 'package:xplayer/shared/components/x_base_button.dart';
@@ -7,7 +8,7 @@ import 'package:xplayer/shared/theme/app_tokens.dart';
 class DialogUtils {
   static Future<void> showConfirmDialog(
     BuildContext context,
-    Future<void> Function() onConfirm,
+    FutureOr<void> Function() onConfirm,
   ) async {
     return showDialog<void>(
       context: context,
@@ -65,10 +66,7 @@ class DialogUtils {
       builder: (BuildContext dialogContext) {
         return AlertDialog(
           title: title != null
-              ? Text(
-                  title,
-                  style: const TextStyle(color: Colors.white),
-                )
+              ? Text(title, style: const TextStyle(color: Colors.white))
               : null,
           content: contentBuilder != null
               ? contentBuilder(dialogContext)
@@ -141,10 +139,7 @@ class DialogUtils {
                       style: const TextStyle(color: Colors.white),
                     ),
                     trailing: isSelected
-                        ? const Icon(
-                            Icons.check,
-                            color: Colors.white,
-                          )
+                        ? const Icon(Icons.check, color: Colors.white)
                         : null,
                   ),
                 );

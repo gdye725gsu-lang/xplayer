@@ -34,8 +34,9 @@ class ChannelTestService {
     HttpClient? sharedClient,
     bool Function()? isCancelled,
   }) async {
-    final sourceProxy =
-        sharedClient == null ? await UpdateProxy.forSource() : null;
+    final sourceProxy = sharedClient == null
+        ? await UpdateProxy.forSource()
+        : null;
     final client = sharedClient ?? _createClient(sourceProxy);
     try {
       final stopwatch = Stopwatch()..start();
@@ -69,16 +70,47 @@ class ChannelTestService {
       throw Exception('Unsupported scheme: ${uri.scheme}');
     }
 
-    final ua = source.headers.entries
+    final ua =
+        source.headers.entries
             .where((e) => e.key.toLowerCase() == 'user-agent')
             .firstOrNull
             ?.value ??
         'XPlayer';
 
-    final request = await client.getUrl(uri).timeout(_testTimeout);
-    request.headers.set(HttpHeaders.userAgentHeader, ua);
-    source.headers.forEach((key, value) => request.headers.set(key, value));
-    final response = await request.close().timeout(_testTimeout);
+    var effectiveUri = uri;
+    late HttpClientResponse response;
+    for (var redirectHop = 0; ; redirectHop++) {
+      if (isCancelled?.call() ?? false) {
+        throw const _TestCancelledException();
+      }
+      final request = await client.getUrl(effectiveUri).timeout(_testTimeout);
+      request.followRedirects = false;
+      request.headers.set(HttpHeaders.userAgentHeader, ua);
+      source.headers.forEach((key, value) => request.headers.set(key, value));
+      response = await request.close().timeout(_testTimeout);
+
+      final code = response.statusCode;
+      final isRedirect =
+          code == HttpStatus.movedPermanently ||
+          code == HttpStatus.found ||
+          code == HttpStatus.seeOther ||
+          code == HttpStatus.temporaryRedirect ||
+          code == HttpStatus.permanentRedirect;
+      final location = response.headers.value(HttpHeaders.locationHeader);
+      if (isRedirect && location != null && location.isNotEmpty) {
+        await response.drain<void>().timeout(_testTimeout).catchError((_) {});
+        if (redirectHop >= 5) {
+          throw Exception('Too many redirects');
+        }
+        final nextUri = effectiveUri.resolve(location);
+        if (nextUri.scheme != 'http' && nextUri.scheme != 'https') {
+          throw Exception('Unsupported scheme: ${nextUri.scheme}');
+        }
+        effectiveUri = nextUri;
+        continue;
+      }
+      break;
+    }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       await response.drain<void>().timeout(_testTimeout).catchError((_) {});
@@ -92,7 +124,8 @@ class ChannelTestService {
     }
 
     final data = <int>[];
-    bool? isHls = (source.format == StreamFormat.hls ||
+    bool? isHls =
+        (source.format == StreamFormat.hls ||
             (contentType?.contains('mpegurl') ?? false))
         ? true
         : null;
@@ -157,10 +190,6 @@ class ChannelTestService {
         throw Exception('Invalid HLS playlist');
       }
       if (depth >= 3) throw Exception('HLS nesting limit');
-      var effectiveUri = uri;
-      for (final redirect in response.redirects) {
-        effectiveUri = effectiveUri.resolveUri(redirect.location);
-      }
       nextHls = _firstHlsUri(text, effectiveUri);
       if (nextHls == null) throw Exception('Empty HLS playlist');
     }
@@ -192,10 +221,7 @@ class ChannelTestService {
     bool Function()? isCancelled,
   }) async {
     if (channel.source.isEmpty) {
-      return ChannelTestResult(
-        status: TestStatus.failed,
-        errorMessage: '无视频源',
-      );
+      return ChannelTestResult(status: TestStatus.failed, errorMessage: '无视频源');
     }
 
     bool sawTimeout = false;
@@ -212,10 +238,7 @@ class ChannelTestService {
           sharedClient: sharedClient,
           isCancelled: isCancelled,
         );
-        return ChannelTestResult(
-          latency: latency,
-          status: TestStatus.success,
-        );
+        return ChannelTestResult(latency: latency, status: TestStatus.success);
       } on _TestCancelledException {
         rethrow;
       } on TimeoutException {
@@ -248,7 +271,8 @@ class ChannelTestService {
       int total,
       String channelId,
       ChannelTestResult result,
-    )? onProgress,
+    )?
+    onProgress,
   }) async {
     if (channels.isEmpty) return const {};
     final generation = ++_batchGeneration;

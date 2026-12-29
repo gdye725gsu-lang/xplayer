@@ -53,10 +53,11 @@ jobs:
       - run: flutter pub get
       - name: Check player source formatting
         run: dart format --output=none --set-exit-if-changed packages/libmpv_xplayer/lib packages/libmpv_xplayer/test packages/xplayer_player/lib packages/xplayer_player/test packages/xplayer_player/example/lib packages/xplayer_player/example/test
-      - name: Analyze playback packages
+      - name: Analyze playback packages and host sources
         run: |
           flutter analyze packages/libmpv_xplayer
           flutter analyze packages/xplayer_player
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib test
       - name: Check native downloads and source packaging
         run: python -m unittest discover -s tool -p 'test_*.py'
       - name: Test playback packages and host application
