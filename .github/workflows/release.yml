@@ -48,8 +48,38 @@ jobs:
     permissions:
       contents: read
 
+  cached_artifacts:
+    name: Check existing branch build artifacts
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.find.outputs.android }}
+      windows: ${{ steps.find.outputs.windows }}
+      macos: ${{ steps.find.outputs.macos }}
+      ios: ${{ steps.find.outputs.ios }}
+      linux: ${{ steps.find.outputs.linux }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for target in android windows macos ios linux; do
+            if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+              FOUND=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${target}&per_page=10" \
+                --jq ".artifacts[] | select(.expired == false and .workflow_run.head_branch == \"${GITHUB_REF_NAME}\") | .id" \
+                | head -n 1 || true)
+              if [ -n "${FOUND:-}" ]; then
+                echo "${target}=true" >> "$GITHUB_OUTPUT"
+                continue
+              fi
+            fi
+            echo "${target}=false" >> "$GITHUB_OUTPUT"
+          done
+
   android:
     name: Android (APK + AAB)
+    needs: [cached_artifacts]
+    if: ${{ needs.cached_artifacts.outputs.android != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -179,6 +209,8 @@ jobs:
 
   windows:
     name: Windows (installer + portable)
+    needs: [cached_artifacts]
+    if: ${{ needs.cached_artifacts.outputs.windows != 'true' }}
     # 钉到 windows-2022:windows-latest 已滚到更新镜像,Flutter 3.27.3 在其上会误选
     # VS2019 生成器导致构建失败(2025-10 旧镜像上还是好的)。保留 continue-on-error 兜底。
     runs-on: windows-2022
@@ -327,6 +359,8 @@ jobs:
 
   macos:
     name: macOS (app.zip)
+    needs: [cached_artifacts]
+    if: ${{ needs.cached_artifacts.outputs.macos != 'true' }}
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -579,6 +613,8 @@ jobs:
 
   ios:
     name: iOS (build signed IPA + unsigned)
+    needs: [cached_artifacts]
+    if: ${{ github.event_name != 'workflow_dispatch' && needs.cached_artifacts.outputs.ios != 'true' }}
     runs-on: macos-15
     steps:
       - name: Checkout
@@ -836,6 +872,8 @@ jobs:
 
   linux:
     name: Linux (tar.gz)
+    needs: [cached_artifacts]
+    if: ${{ needs.cached_artifacts.outputs.linux != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -916,7 +954,7 @@ jobs:
     name: Create GitHub Release
     runs-on: ubuntu-latest
     needs: [player-quality, android, windows, macos, ios, linux]
-    if: ${{ !cancelled() && (needs.player-quality.result == 'success' || needs.player-quality.result == 'skipped') && needs.android.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    if: ${{ always() && (needs.player-quality.result == 'success' || needs.player-quality.result == 'skipped') && (needs.android.result == 'success' || needs.android.result == 'skipped') && (needs.windows.result == 'success' || needs.windows.result == 'skipped') && (needs.linux.result == 'success' || needs.linux.result == 'skipped') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -971,18 +1009,14 @@ jobs:
           echo "release_name=$RELEASE_NAME" >> $GITHUB_OUTPUT
       - name: Download Android artifacts
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: android
           path: ./dist/android
 
-      - name: List downloaded artifacts (debug)
-        run: |
-          echo "== dist tree =="
-          ls -R ./dist || true
-
       - name: Download Windows artifact
         uses: actions/download-artifact@v4
-        continue-on-error: true  # Windows 失败时无产物,跳过不阻塞发布
+        continue-on-error: true
         with:
           name: windows
           path: ./dist/windows
@@ -1001,12 +1035,19 @@ jobs:
           name: ios
           path: ./dist/ios
 
-      - name: Recover Apple artifacts from latest branch run if hosted runner timed out
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: linux
+          path: ./dist/linux
+
+      - name: Recover completed branch artifacts from earlier runs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          for target in macos ios; do
+          for target in android windows macos ios linux; do
             if [ -d "./dist/${target}" ] && [ -n "$(ls -A "./dist/${target}" 2>/dev/null || true)" ]; then
               continue
             fi
@@ -1019,12 +1060,8 @@ jobs:
               gh run download "${RUN_ID}" -R "${GITHUB_REPOSITORY}" -n "${target}" -D "./dist/${target}" || true
             fi
           done
-
-      - name: Download Linux artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: linux
-          path: ./dist/linux
+          echo "== dist tree =="
+          ls -R ./dist || true
 
       - name: Generate release notes
         id: notes
@@ -1060,7 +1097,9 @@ jobs:
           prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
           body_path: ${{ steps.notes.outputs.notes_file }}
           files: |
+            dist/android/*.apk
             dist/android/**/*.apk
+            dist/android/*.aab
             dist/android/**/*.aab
             dist/windows/*
             dist/macos/*
