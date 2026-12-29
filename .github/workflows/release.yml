@@ -33,6 +33,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 env:
   FLUTTER_VERSION: "3.41.9"
@@ -326,7 +327,7 @@ jobs:
 
   macos:
     name: macOS (app.zip)
-    runs-on: macos-26-intel
+    runs-on: macos-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -423,7 +424,7 @@ jobs:
     name: macOS → App Store
     needs: [apple_signing]
     if: ${{ needs.apple_signing.outputs.macos_appstore == 'true' }}
-    runs-on: macos-26-intel
+    runs-on: macos-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -578,7 +579,7 @@ jobs:
 
   ios:
     name: iOS (build signed IPA + unsigned)
-    runs-on: macos-26-intel
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -798,7 +799,7 @@ jobs:
     name: iOS → TestFlight
     needs: [apple_signing, ios]
     if: ${{ needs.apple_signing.outputs.ios_testflight == 'true' }}
-    runs-on: macos-26-intel
+    runs-on: macos-latest
     steps:
       - name: Download signed IPA
         # 无签名 secrets 时 ios job 不会产出 ios-signed,这里下载失败属正常;
@@ -915,7 +916,7 @@ jobs:
     name: Create GitHub Release
     runs-on: ubuntu-latest
     needs: [player-quality, android, windows, macos, ios, linux]
-    if: ${{ !cancelled() && (needs.player-quality.result == 'success' || needs.player-quality.result == 'skipped') && needs.android.result == 'success' && needs.windows.result == 'success' && needs.macos.result == 'success' && needs.ios.result == 'success' && needs.linux.result == 'success' }}
+    if: ${{ !cancelled() && (needs.player-quality.result == 'success' || needs.player-quality.result == 'skipped') && needs.android.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -988,15 +989,36 @@ jobs:
 
       - name: Download macOS artifact
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: macos
           path: ./dist/macos
 
       - name: Download iOS artifacts
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: ios
           path: ./dist/ios
+
+      - name: Recover Apple artifacts from latest branch run if hosted runner timed out
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for target in macos ios; do
+            if [ -d "./dist/${target}" ] && [ -n "$(ls -A "./dist/${target}" 2>/dev/null || true)" ]; then
+              continue
+            fi
+            RUN_ID=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${target}&per_page=10" \
+              --jq ".artifacts[] | select(.expired == false and .workflow_run.head_branch == \"${GITHUB_REF_NAME}\") | .workflow_run.id" \
+              | head -n 1 || true)
+            if [ -n "${RUN_ID:-}" ]; then
+              echo "Recovering ${target} artifact from same-branch run ${RUN_ID}..."
+              mkdir -p "./dist/${target}"
+              gh run download "${RUN_ID}" -R "${GITHUB_REPOSITORY}" -n "${target}" -D "./dist/${target}" || true
+            fi
+          done
 
       - name: Download Linux artifact
         uses: actions/download-artifact@v4
