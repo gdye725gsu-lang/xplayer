@@ -300,9 +300,33 @@ jobs:
             xplayer-*-windows-x64-setup.exe
             xplayer-*-windows-x64-portable.zip
 
+  apple_signing:
+    name: Check Apple store signing secrets
+    runs-on: ubuntu-latest
+    outputs:
+      macos_appstore: ${{ steps.check.outputs.macos_appstore }}
+      ios_testflight: ${{ steps.check.outputs.ios_testflight }}
+    steps:
+      - id: check
+        env:
+          MACOS_CERT: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          IOS_CERT: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          ASC_KEY: ${{ secrets.APPLE_API_KEY_CONTENT }}
+        run: |
+          if [ -n "${MACOS_CERT:-}" ] && [ -n "${ASC_KEY:-}" ]; then
+            echo "macos_appstore=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos_appstore=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "${IOS_CERT:-}" ] && [ -n "${ASC_KEY:-}" ]; then
+            echo "ios_testflight=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ios_testflight=false" >> "$GITHUB_OUTPUT"
+          fi
+
   macos:
     name: macOS (app.zip)
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -397,7 +421,9 @@ jobs:
   # 无 MACOS_* secrets 时整段跳过,不阻塞其它平台。参考 BeeTiny。
   macos_appstore:
     name: macOS → App Store
-    runs-on: macos-latest
+    needs: [apple_signing]
+    if: ${{ needs.apple_signing.outputs.macos_appstore == 'true' }}
+    runs-on: macos-26-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -552,7 +578,7 @@ jobs:
 
   ios:
     name: iOS (build signed IPA + unsigned)
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -770,8 +796,9 @@ jobs:
   # 但它不在 release 的 needs 里,所以不会阻塞 GitHub Release 发布。复用 ios job 产出的签名 ipa。
   ios_appstore:
     name: iOS → TestFlight
-    needs: [ios]
-    runs-on: macos-latest
+    needs: [apple_signing, ios]
+    if: ${{ needs.apple_signing.outputs.ios_testflight == 'true' }}
+    runs-on: macos-26-intel
     steps:
       - name: Download signed IPA
         # 无签名 secrets 时 ios job 不会产出 ios-signed,这里下载失败属正常;
