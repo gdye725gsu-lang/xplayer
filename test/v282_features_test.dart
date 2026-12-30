@@ -257,12 +257,17 @@ void main() {
           ],
         );
         final backend = _FakePlayerBackend();
-        addTearDown(backend.dispose);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          return backend.dispose();
+        });
 
         var backTapped = false;
+        tester.view.devicePixelRatio = 1.0;
 
         for (final viewport in const [Size(390, 844), Size(1280, 720)]) {
-          await tester.binding.setSurfaceSize(viewport);
+          tester.view.physicalSize = viewport;
           await tester.pumpWidget(
             _wrapWithL10n(
               mediaProvider: _TestMediaProvider(fakeProgrammes: progs),
@@ -292,7 +297,6 @@ void main() {
         await tester.tap(find.byIcon(Icons.arrow_back_rounded));
         await tester.pump();
         expect(backTapped, isTrue);
-        await tester.binding.setSurfaceSize(null);
       },
     );
 

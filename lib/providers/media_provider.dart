@@ -248,12 +248,13 @@ class MediaProvider with ChangeNotifier {
 
   /// 按小写频道 ID 索引并按开始时间升序排列的节目单映射。
   Map<String, List<Programme>> get programmesByChannel {
-    if (identical(_programmes, _programmesIndexSource) &&
+    final source = programmes;
+    if (identical(source, _programmesIndexSource) &&
         _programmesByChannelCache != null) {
       return _programmesByChannelCache!;
     }
     final index = <String, List<Programme>>{};
-    for (final p in _programmes) {
+    for (final p in source) {
       final key = p.channel.toLowerCase();
       if (key.isEmpty) continue;
       (index[key] ??= <Programme>[]).add(p);
@@ -261,7 +262,7 @@ class MediaProvider with ChangeNotifier {
     for (final list in index.values) {
       list.sort((a, b) => a.start.compareTo(b.start));
     }
-    _programmesIndexSource = _programmes;
+    _programmesIndexSource = source;
     _programmesByChannelCache = index;
     return index;
   }
