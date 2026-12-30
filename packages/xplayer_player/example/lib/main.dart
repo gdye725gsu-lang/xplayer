@@ -45,6 +45,7 @@ class _PlayerExamplePageState extends State<PlayerExamplePage> {
       _loading = true;
       _error = null;
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
     await WidgetsBinding.instance.endOfFrame;
     await previous?.dispose();
     if (!mounted) return;
@@ -52,12 +53,21 @@ class _PlayerExamplePageState extends State<PlayerExamplePage> {
     setState(() => _backend = backend);
     try {
       // Native output creation requires a mounted view and a scheduled frame.
+      WidgetsBinding.instance.ensureVisualUpdate();
       await WidgetsBinding.instance.endOfFrame;
       await backend.initialize(input);
-      if (mounted && identical(_backend, backend)) await backend.play();
-    } catch (error) {
       if (mounted && identical(_backend, backend)) {
-        setState(() => _error = redactPlaybackLog('$error'));
+        await backend.play();
+      } else {
+        await backend.dispose();
+      }
+    } catch (error) {
+      await backend.dispose();
+      if (mounted && identical(_backend, backend)) {
+        setState(() {
+          _backend = null;
+          _error = redactPlaybackLog('$error');
+        });
       }
     } finally {
       if (mounted && identical(_backend, backend)) {

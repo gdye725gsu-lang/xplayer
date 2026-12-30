@@ -1,6 +1,6 @@
+import 'dart:convert';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
-import 'dart:convert';
 import 'package:xplayer/data/models/channel_model.dart';
 import 'package:xplayer/utils/recent_util.dart';
 
@@ -10,18 +10,25 @@ class RecentRepository {
   RecentRepository._internal();
 
   static Database? _database;
+  static Future<Database>? _dbOpenFuture;
 
-  Future<Database> get database async {
-    _database ??= await _initDatabase();
-    return _database!;
+  Future<Database> get database {
+    if (_database != null) return Future.value(_database!);
+    return _dbOpenFuture ??= _initDatabase().then((db) {
+      _database = db;
+      return db;
+    }, onError: (Object e, StackTrace st) {
+      _dbOpenFuture = null;
+      Error.throwWithStackTrace(e, st);
+    });
   }
 
   Future<Database> _initDatabase() async {
-    String path = join(await getDatabasesPath(), 'recent.db');
+    final path = join(await getDatabasesPath(), 'recent.db');
     return await openDatabase(path, version: 1, onCreate: _onCreate);
   }
 
-  void _onCreate(Database db, int version) async {
+  Future<void> _onCreate(Database db, int version) async {
     await db.execute('''
       CREATE TABLE recent (
         id TEXT PRIMARY KEY,
@@ -35,35 +42,41 @@ class RecentRepository {
 
   Future<void> addRecent(Channel channel) async {
     final db = await database;
-    await db.insert(
-      'recent',
-      {
-        'id': channel.id,
-        'name': channel.name,
-        'logo': channel.logo,
-        'source': jsonEncode(channel.source.map((s) => s.toJson()).toList()),
-        'played_at': DateTime.now().millisecondsSinceEpoch,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-    await db.rawDelete(
-      'DELETE FROM recent WHERE id NOT IN '
-      '(SELECT id FROM recent ORDER BY played_at DESC LIMIT ?)',
-      [kRecentMax],
-    );
+    await db.transaction((txn) async {
+      await txn.insert(
+        'recent',
+        {
+          'id': channel.id,
+          'name': channel.name,
+          'logo': channel.logo,
+          'source': jsonEncode(channel.source.map((s) => s.toJson()).toList()),
+          'played_at': DateTime.now().millisecondsSinceEpoch,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.rawDelete(
+        'DELETE FROM recent WHERE id NOT IN '
+        '(SELECT id FROM recent ORDER BY played_at DESC LIMIT ?)',
+        [kRecentMax],
+      );
+    });
   }
 
   Future<List<Channel>> getRecent() async {
     final db = await database;
     final maps = await db.query('recent', orderBy: 'played_at DESC');
     return maps.map((map) {
-      final sources = List.from(jsonDecode(map['source'] as String))
-          .map((item) => Source.fromJson(item))
-          .toList();
+      final rawSources = jsonDecode(map['source'] as String? ?? '[]');
+      final sources = (rawSources is List)
+          ? rawSources
+              .whereType<Map>()
+              .map((item) => Source.fromJson(Map<String, dynamic>.from(item)))
+              .toList()
+          : const <Source>[];
       return Channel(
-        id: map['id'] as String,
-        name: map['name'] as String,
-        logo: map['logo'] as String?,
+        id: map['id']?.toString() ?? '',
+        name: map['name']?.toString() ?? '',
+        logo: map['logo']?.toString(),
         source: sources,
       );
     }).toList();

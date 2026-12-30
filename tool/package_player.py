@@ -167,7 +167,7 @@ def main():
     finally:
         (output / 'packaging-report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding="utf-8")
         render_report(report, output / 'packaging-report.html')
-        if not args.keep_staging: shutil.rmtree(stage)
+        if not args.keep_staging: shutil.rmtree(stage, ignore_errors=True)
     if report.get('error'):
         return 1
     return 0 if report['passed'] or not (args.verify or args.build) else 1

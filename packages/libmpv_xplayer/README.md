@@ -11,7 +11,7 @@
 | Android / TV | media-kit/libmpv-android-video-build v1.1.11，full，arm64-v8a / armeabi-v7a / x86_64 / x86 | Gradle 下载并校验 JAR，声明生成任务依赖，避免与应用 desugar/JNI 合并竞争 |
 | iOS / iPadOS | media-kit/libmpv-darwin-build v0.6.0，video-full | CocoaPods / Make，保持现有原生库的最低系统基线 |
 | macOS | media-kit/libmpv-darwin-build v0.6.0，video-full | CocoaPods / Make，保留 Universal Intel / Apple Silicon 构建 |
-| Windows x64 | zhongfly/mpv-winbuild 2026-10-25-baa3e11d42，LGPL，普通 x86_64 构建 | CMake 固定 SHA-256；保留 media_kit_video 需要的目录与导入库，替换旧的裁剪构建 |
+| Windows x64 | zhongfly/mpv-winbuild 2026-12-28-ec8b33a694，LGPL，普通 x86_64 构建 | CMake 固定 SHA-256；保留 media_kit_video 需要的目录与导入库，替换旧的裁剪构建 |
 | Linux | 系统发行版 libmpv / FFmpeg | Ubuntu/Debian 安装 `libmpv-dev`；通过同一解码矩阵检查实际能力 |
 
 完整构建补齐旧默认构建未包含的 TrueHD / MLP 等解码器。`hwdec=no` 只切换解码执行路径，不能补上未编译的解码器。音频默认解码为 PCM；这里不把基础 TrueHD 解码等同于 Atmos 对象渲染或 HDMI 原码透传。

@@ -1,7 +1,7 @@
+import 'dart:convert';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
-import 'dart:convert';
-import 'package:xplayer/data/models/channel_model.dart'; // 确保路径正确
+import 'package:xplayer/data/models/channel_model.dart';
 
 class FavoritesRepository {
   static final FavoritesRepository _instance = FavoritesRepository._internal();
@@ -9,25 +9,29 @@ class FavoritesRepository {
   FavoritesRepository._internal();
 
   static Database? _database;
+  static Future<Database>? _dbOpenFuture;
 
-  Future<Database> get database async {
-    if (_database != null) return _database!;
-
-    _database = await _initDatabase();
-    return _database!;
+  Future<Database> get database {
+    if (_database != null) return Future.value(_database!);
+    return _dbOpenFuture ??= _initDatabase().then((db) {
+      _database = db;
+      return db;
+    }, onError: (Object e, StackTrace st) {
+      _dbOpenFuture = null;
+      Error.throwWithStackTrace(e, st);
+    });
   }
 
   Future<Database> _initDatabase() async {
-    String path = join(await getDatabasesPath(), 'favorites-2.db');
+    final path = join(await getDatabasesPath(), 'favorites-2.db');
     return await openDatabase(
       path,
-      version: 1, // 增加版本号以支持新表结构
+      version: 1,
       onCreate: _onCreate,
-      onUpgrade: _onUpgrade,
     );
   }
 
-  void _onCreate(Database db, int version) async {
+  Future<void> _onCreate(Database db, int version) async {
     await db.execute('''
       CREATE TABLE favorites (
         id TEXT PRIMARY KEY,
@@ -40,22 +44,41 @@ class FavoritesRepository {
     ''');
   }
 
-  void _onUpgrade(Database db, int oldVersion, int newVersion) async {}
+  Map<String, dynamic> _toRow(Channel channel, String fallbackIso) {
+    return {
+      'id': channel.id,
+      'name': channel.name,
+      'logo': channel.logo,
+      'source': jsonEncode(channel.source.map((s) => s.toJson()).toList()),
+      'created_at': (channel.createdAt?.toUtc().toIso8601String()) ?? fallbackIso,
+      'updated_at': (channel.updatedAt?.toUtc().toIso8601String()) ?? fallbackIso,
+    };
+  }
 
   Future<void> addFavorite(Channel channel) async {
     final db = await database;
+    final now = DateTime.now().toUtc().toIso8601String();
     await db.insert(
       'favorites',
-      {
-        'id': channel.id,
-        'name': channel.name,
-        'logo': channel.logo,
-        'source': jsonEncode(channel.source.map((s) => s.toJson()).toList()),
-        'created_at': channel.createdAt?.toIso8601String(),
-        'updated_at': channel.updatedAt?.toIso8601String(),
-      },
+      _toRow(channel, now),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  /// 批量写入收藏频道（用于同步导入，单次事务提交）。
+  Future<void> addFavoritesBatch(List<Channel> channels) async {
+    if (channels.isEmpty) return;
+    final db = await database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final batch = db.batch();
+    for (final channel in channels) {
+      batch.insert(
+        'favorites',
+        _toRow(channel, now),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
   }
 
   Future<void> removeFavorite(String id) async {
@@ -72,51 +95,45 @@ class FavoritesRepository {
     final List<Map<String, dynamic>> maps = await db.query('favorites');
 
     return maps.map((map) {
-      final List<Source> sources =
-          List.from(jsonDecode(map['source'] as String))
-              .map((item) => Source.fromJson(item))
-              .toList();
+      final rawSources = jsonDecode(map['source'] as String? ?? '[]');
+      final List<Source> sources = (rawSources is List)
+          ? rawSources
+              .whereType<Map>()
+              .map((item) => Source.fromJson(Map<String, dynamic>.from(item)))
+              .toList()
+          : const [];
 
       return Channel(
-        id: map['id'],
-        name: map['name'],
-        logo: map['logo'],
+        id: map['id']?.toString() ?? '',
+        name: map['name']?.toString() ?? '',
+        logo: map['logo']?.toString(),
         source: sources,
-        createdAt: DateTime.parse(map['created_at']),
-        updatedAt: DateTime.parse(map['updated_at']),
+        createdAt: _parseSqlTimestamp(map['created_at']),
+        updatedAt: _parseSqlTimestamp(map['updated_at']),
       );
     }).toList();
+  }
+
+  static DateTime? _parseSqlTimestamp(Object? value) {
+    if (value == null) return null;
+    final raw = value.toString().trim();
+    if (raw.isEmpty) return null;
+    // SQLite CURRENT_TIMESTAMP 格式为 'YYYY-MM-DD HH:MM:SS'（UTC 但无 Z 后缀）
+    if (raw.length == 19 && raw[10] == ' ') {
+      return DateTime.tryParse('${raw.replaceFirst(' ', 'T')}Z');
+    }
+    return DateTime.tryParse(raw);
   }
 
   Future<bool> isFavorite(String id) async {
     final db = await database;
     final List<Map<String, dynamic>> maps = await db.query(
       'favorites',
+      columns: const ['id'],
       where: 'id = ?',
       whereArgs: [id],
+      limit: 1,
     );
-
     return maps.isNotEmpty;
-  }
-
-  Future<void> updateFavorite(Channel channel) async {
-    final db = await database;
-    await db.update(
-      'favorites',
-      {
-        'name': channel.name,
-        'logo': channel.logo,
-        'source': jsonEncode(channel.source.map((s) => s.toJson()).toList()),
-        'updated_at': channel.updatedAt?.toIso8601String(),
-      },
-      where: 'id = ?',
-      whereArgs: [channel.id],
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-
-  Future<void> close() async {
-    final db = await database;
-    await db.close();
   }
 }

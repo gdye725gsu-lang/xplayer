@@ -68,24 +68,25 @@ public class LibmpvXplayerVideoPlugin: NSObject, FlutterPlugin {
 
   private func handleCreateMethodCall(
     _ arguments: Any?,
-    _ result: FlutterResult
+    _ result: @escaping FlutterResult
   ) {
-    let args = arguments as? [String: Any]
-    let handleStr = args?["handle"] as! String
-    let handle: Int64? = Int64(handleStr)
-    let configDict = args?["configuration"] as! [String: Any]
+    guard let args = arguments as? [String: Any],
+          let handleStr = args["handle"] as? String,
+          let handle = Int64(handleStr),
+          let configDict = args["configuration"] as? [String: Any] else {
+      result(FlutterError(code: "invalid_args", message: "Invalid VideoOutputManager.Create arguments", details: nil))
+      return
+    }
     let configuration = VideoOutputConfiguration.fromDict(configDict)
 
-    assert(handle != nil, "handle must be an Int64")
-
     videoOutputManager.create(
-      handle: handle!,
+      handle: handle,
       configuration: configuration,
-      textureUpdateCallback: { (_ textureId: Int64, _ size: CGSize) in
-        self.channel.invokeMethod(
+      textureUpdateCallback: { [weak self] (_ textureId: Int64, _ size: CGSize) in
+        self?.channel.invokeMethod(
           "VideoOutput.Resize",
           arguments: [
-            "handle": handle!,
+            "handle": handle,
             "id": textureId,
             "rect": [
               "top": 0,
@@ -103,21 +104,19 @@ public class LibmpvXplayerVideoPlugin: NSObject, FlutterPlugin {
 
   private func handleSetSizeMethodCall(
     _ arguments: Any?,
-    _ result: FlutterResult
+    _ result: @escaping FlutterResult
   ) {
-    let args = arguments as? [String: Any]
-    let handleStr = args?["handle"] as! String
-    let widthStr = args?["width"] as! String
-    let heightStr = args?["height"] as! String
-
-    let handle: Int64? = Int64(handleStr)
-    let width: Int64? = Int64(widthStr)
-    let height: Int64? = Int64(heightStr)
-
-    assert(handle != nil, "handle must be an Int64")
+    guard let args = arguments as? [String: Any],
+          let handleStr = args["handle"] as? String,
+          let handle = Int64(handleStr) else {
+      result(FlutterError(code: "invalid_args", message: "Invalid VideoOutputManager.SetSize arguments", details: nil))
+      return
+    }
+    let width = (args["width"] as? String).flatMap(Int64.init)
+    let height = (args["height"] as? String).flatMap(Int64.init)
 
     self.videoOutputManager.setSize(
-      handle: handle!,
+      handle: handle,
       width: width,
       height: height
     )
@@ -127,30 +126,29 @@ public class LibmpvXplayerVideoPlugin: NSObject, FlutterPlugin {
 
   private func handleDisposeMethodCall(
     _ arguments: Any?,
-    _ result: FlutterResult
+    _ result: @escaping FlutterResult
   ) {
-    let args = arguments as? [String: Any]
-    let handleStr = args?["handle"] as! String
-    let handle: Int64? = Int64(handleStr)
+    guard let args = arguments as? [String: Any],
+          let handleStr = args["handle"] as? String,
+          let handle = Int64(handleStr) else {
+      result(FlutterError(code: "invalid_args", message: "Invalid VideoOutputManager.Dispose arguments", details: nil))
+      return
+    }
 
-    assert(handle != nil, "handle must be an Int64")
-
-    videoOutputManager.destroy(
-      handle: handle!
-    )
-
-    result(nil)
+    videoOutputManager.destroy(handle: handle) {
+      result(nil)
+    }
   }
 
   private func handleEnterNativeFullscreenMethodCall(
     _: Any?,
     _ result: FlutterResult
   ) {
-    if utils == nil {
+    guard let utils = utils else {
       return result(FlutterMethodNotImplemented)
     }
 
-    utils?.enterNativeFullscreen()
+    utils.enterNativeFullscreen()
     result(nil)
   }
 
@@ -158,11 +156,11 @@ public class LibmpvXplayerVideoPlugin: NSObject, FlutterPlugin {
     _: Any?,
     _ result: FlutterResult
   ) {
-    if utils == nil {
+    guard let utils = utils else {
       return result(FlutterMethodNotImplemented)
     }
 
-    utils?.exitNativeFullscreen()
+    utils.exitNativeFullscreen()
     result(nil)
   }
 }

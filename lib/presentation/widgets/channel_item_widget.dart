@@ -1,231 +1,223 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:xplayer/actions/channel_actions.dart';
 import 'package:xplayer/data/models/channel_model.dart';
 import 'package:xplayer/data/models/channel_test_result.dart';
 import 'package:xplayer/presentation/screens/player.dart';
-import 'package:xplayer/shared/components/x_base_button.dart';
-import 'package:xplayer/actions/channel_actions.dart';
 import 'package:xplayer/providers/media_provider.dart';
+import 'package:xplayer/shared/components/x_base_button.dart';
 import 'package:xplayer/shared/theme/app_tokens.dart';
 
-class ChannelItemWidget extends StatefulWidget {
+class ChannelItemWidget extends StatelessWidget {
   final Channel channel;
-  final List<Channel> favoriteChannels;
   final double width;
   final bool? hideTitle;
-  final VoidCallback? onChannelUpdated;
 
-  const ChannelItemWidget(
-      {super.key,
-      required this.channel,
-      required this.favoriteChannels,
-      required this.width,
-      this.onChannelUpdated,
-      this.hideTitle});
-
-  @override
-  State<ChannelItemWidget> createState() => _ChannelItemWidgetState();
-}
-
-class _ChannelItemWidgetState extends State<ChannelItemWidget> {
-  bool get _isFavorite {
-    return widget.favoriteChannels
-        .any((element) => element.id == widget.channel.id);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-  }
+  const ChannelItemWidget({
+    super.key,
+    required this.channel,
+    required this.width,
+    this.hideTitle,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final mediaProvider = Provider.of<MediaProvider>(context);
-    final testResult = mediaProvider.getChannelTestResult(widget.channel.id);
+    final (testResult, isFavorite) = context
+        .select<MediaProvider, (ChannelTestResult?, bool)>(
+          (mp) => (
+            mp.getChannelTestResult(channel.id),
+            mp.isFavoriteId(channel.id),
+          ),
+        );
+    final groupTitle = channel.source.isNotEmpty
+        ? channel.source.first.groupTitle.trim()
+        : '';
+    final displayTitle = channel.id.isNotEmpty ? channel.id : channel.name;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
 
-    return Container(
+    return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppDimens.radius),
       ),
       child: XBaseButton(
         onPressed: () {
+          final favs =
+              Provider.of<MediaProvider>(context, listen: false)
+                  .favoriteChannels;
           Navigator.push(
             context,
             MaterialPageRoute(
               builder: (_) => PlayerScreen(
-                channel: widget.channel,
-                favoriteChannels: widget.favoriteChannels,
+                channel: channel,
+                favoriteChannels: favs,
               ),
             ),
           );
         },
-        onMore: () =>
-            ChannelActions.handleMoreAction(context, widget.channel, () {}),
+        onMore: () => ChannelActions.handleMoreAction(context, channel),
         // 菜单键留给首页"回到在播小窗";频道"更多操作"仍可长按 OK 触发,避免与之冲突
         menuKeyAsMore: false,
         child: (isFocused) => SizedBox(
-            width: widget.width,
-            child: Stack(children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: Stack(children: [
-                      Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          // 显示缩略图或 Logo
-                          Container(
-                            alignment: Alignment.center,
-                            padding: const EdgeInsets.all(8.0),
-                            decoration: const BoxDecoration(
-                              color: AppTokens.surfaceThumb,
-                              borderRadius: BorderRadius.vertical(
-                                  top: Radius.circular(AppDimens.radius),
-                                  bottom: Radius.circular(AppDimens.radius)),
-                            ),
-                            child: _buildThumbnailOrLogo(testResult, isFocused),
-                          ),
-                          // Group Title - 左下角
-                          Positioned(
-                            bottom: 8.0,
-                            left: 8.0,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8.0, vertical: 4.0),
-                              decoration: BoxDecoration(
-                                color: AppTokens.surfaceBadge,
-                                borderRadius: BorderRadius.circular(AppDimens.radiusSm),
-                              ),
-                              child: Text(
-                                widget.channel.source.first.groupTitle,
-                                style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: widget.width * 0.06),
-                              ),
-                            ),
-                          ),
-                          // Latency Tag 或错误提示 - 右上角
-                          if (testResult != null)
-                            Positioned(
-                              top: 8.0,
-                              right: 8.0,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8.0, vertical: 4.0),
-                                decoration: BoxDecoration(
-                                  color: _getStatusColor(testResult),
-                                  borderRadius: BorderRadius.circular(4.0),
-                                ),
-                                child: Text(
-                                  _getStatusText(testResult),
-                                  style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: widget.width * 0.06,
-                                      fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                            ),
-                          Positioned(
-                            right: 8.0,
-                            bottom: 8.0,
-                            child: Icon(
-                              _isFavorite
-                                  ? Icons.favorite
-                                  : Icons.favorite_border,
-                              color: _isFavorite ? Colors.red : Colors.white,
-                              size: widget.width * 0.12,
-                            ),
-                          )
-                        ],
+          width: width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // 显示台标
+                    Container(
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.all(8.0),
+                      decoration: const BoxDecoration(
+                        color: AppTokens.surfaceThumb,
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(AppDimens.radius),
+                          bottom: Radius.circular(AppDimens.radius),
+                        ),
                       ),
+                      child: _buildLogo(isFocused, dpr),
+                    ),
+                    // Group Title - 左下角(仅非空时展示)
+                    if (groupTitle.isNotEmpty)
+                      Positioned(
+                        bottom: 8.0,
+                        left: 8.0,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8.0,
+                            vertical: 4.0,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTokens.surfaceBadge,
+                            borderRadius: BorderRadius.circular(
+                              AppDimens.radiusSm,
+                            ),
+                          ),
+                          child: Text(
+                            groupTitle,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: width * 0.06,
+                            ),
+                          ),
+                        ),
+                      ),
+                    // Latency Tag 或错误提示 - 右上角
+                    if (testResult != null)
+                      Positioned(
+                        top: 8.0,
+                        right: 8.0,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8.0,
+                            vertical: 4.0,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _getStatusColor(testResult),
+                            borderRadius: BorderRadius.circular(4.0),
+                          ),
+                          child: Text(
+                            _getStatusText(testResult),
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: width * 0.06,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    Positioned(
+                      right: 8.0,
+                      bottom: 8.0,
+                      child: Icon(
+                        isFavorite ? Icons.favorite : Icons.favorite_border,
+                        color: isFavorite ? Colors.red : Colors.white,
+                        size: width * 0.12,
+                      ),
+                    ),
+                    if (isFocused)
                       Positioned.fill(
-                        child: Opacity(
-                            opacity: isFocused ? 1 : 0,
-                            child: Stack(children: [
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: AppTokens.focusPlayOverlay,
-                                  borderRadius: BorderRadius.circular(AppDimens.radius),
-                                ),
-                                child: Center(
-                                    child: Icon(
-                                  Icons.play_circle,
-                                  color: Colors.white,
-                                  size: widget.width * 0.3,
-                                )),
-                              )
-                            ])),
-                      ),
-                    ]),
-                  ),
-                  if (widget.hideTitle != true)
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 4.0, horizontal: 8.0),
-                        decoration: const BoxDecoration(
-                          color: Colors.transparent,
-                          borderRadius: BorderRadius.vertical(
-                              bottom: Radius.circular(8.0)),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                widget.channel.id,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                    fontSize: widget.width * 0.07,
-                                    color: Colors.white),
-                                overflow: TextOverflow.ellipsis,
-                                maxLines: 1,
-                              ),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: AppTokens.focusPlayOverlay,
+                            borderRadius: BorderRadius.circular(
+                              AppDimens.radius,
                             ),
-                          ],
+                          ),
+                          child: Center(
+                            child: Icon(
+                              Icons.play_circle,
+                              color: Colors.white,
+                              size: width * 0.3,
+                            ),
+                          ),
                         ),
                       ),
-                    )
-                ],
+                  ],
+                ),
               ),
-            ])),
+              if (hideTitle != true)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 4.0,
+                      horizontal: 8.0,
+                    ),
+                    child: Center(
+                      child: Text(
+                        displayTitle,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: width * 0.07,
+                          color: Colors.white,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  /// 构建缩略图或 Logo
-  Widget _buildThumbnailOrLogo(ChannelTestResult? testResult, bool isFocused) {
-    // 直接显示 Logo（IPTV 直播流不支持截图）
-    return _buildLogo(isFocused);
-  }
-
-  /// 构建 Logo
-  Widget _buildLogo(bool isFocused) {
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final double logoWidth = constraints.maxWidth * 0.4 * (isFocused ? 1.1 : 1.0);
-        return SizedBox(
-          width: logoWidth,
-          child: CachedNetworkImage(
-            imageUrl: widget.channel.logo ?? '',
-            fit: BoxFit.fitWidth,
-            errorWidget: (BuildContext context, String exception, Object? stackTrace) {
-              return Icon(
-                  Icons.signal_wifi_statusbar_connected_no_internet_4,
-                  color: Colors.white70,
-                  size: logoWidth * 0.8);
-            },
-          ),
-        );
-      },
+  /// 构建 Logo(无 URL 时直接返回占位图标,避免发起无效网络请求;指定 memCacheWidth 降低纹理内存)
+  Widget _buildLogo(bool isFocused, double dpr) {
+    final innerWidth = (width - 16.0).clamp(24.0, double.infinity);
+    final logoWidth = innerWidth * 0.4 * (isFocused ? 1.1 : 1.0);
+    final logo = channel.logo;
+    if (logo == null || logo.isEmpty) {
+      return Icon(
+        Icons.live_tv,
+        color: Colors.white70,
+        size: logoWidth * 0.8,
+      );
+    }
+    final cacheWidth = (innerWidth * 0.44 * dpr).round().clamp(48, 320);
+    return SizedBox(
+      width: logoWidth,
+      child: CachedNetworkImage(
+        imageUrl: logo,
+        memCacheWidth: cacheWidth,
+        fit: BoxFit.fitWidth,
+        errorWidget: (_, __, ___) {
+          return Icon(
+            Icons.signal_wifi_statusbar_connected_no_internet_4,
+            color: Colors.white70,
+            size: logoWidth * 0.8,
+          );
+        },
+      ),
     );
   }
 
-  /// 根据测试结果获取显示文本
   String _getStatusText(ChannelTestResult result) {
     switch (result.status) {
       case TestStatus.success:
@@ -241,11 +233,9 @@ class _ChannelItemWidgetState extends State<ChannelItemWidget> {
     }
   }
 
-  /// 根据测试结果获取颜色
   Color _getStatusColor(ChannelTestResult result) {
     switch (result.status) {
       case TestStatus.success:
-        // 根据延时等级返回颜色
         return _getLatencyColor(result.latencyLevel);
       case TestStatus.timeout:
       case TestStatus.failed:
@@ -257,7 +247,6 @@ class _ChannelItemWidgetState extends State<ChannelItemWidget> {
     }
   }
 
-  /// 根据延时等级获取颜色
   Color _getLatencyColor(LatencyLevel level) {
     switch (level) {
       case LatencyLevel.excellent:

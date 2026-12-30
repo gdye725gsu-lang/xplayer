@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -90,15 +91,19 @@ class DlnaDiscovery {
 
     final socket = await _bind();
     if (socket == null) return const [];
+    final client = http.Client();
 
     try {
       socket.listen((event) {
         if (event != RawSocketEvent.read) return;
         final dg = socket.receive();
         if (dg == null) return;
-        final loc = parseSsdpLocation(String.fromCharCodes(dg.data));
+        if (seenLocations.length >= 64) return;
+        final loc = parseSsdpLocation(
+          utf8.decode(dg.data, allowMalformed: true),
+        );
         if (loc == null || !seenLocations.add(loc)) return;
-        pending.add(_resolve(loc));
+        pending.add(_resolve(loc, client));
       });
 
       // 两条腿分开 try:多播被系统拒绝时,单播扫描必须照常进行。
@@ -119,7 +124,12 @@ class DlnaDiscovery {
       socket.close();
     }
 
-    final resolved = await Future.wait(pending);
+    final List<DlnaDevice?> resolved;
+    try {
+      resolved = await Future.wait(pending);
+    } finally {
+      client.close();
+    }
     final byUdn = <String, DlnaDevice>{};
     for (final d in resolved) {
       if (d != null) byUdn[d.udn] = d;
@@ -214,12 +224,14 @@ class DlnaDiscovery {
   }
 
   /// 拉取设备描述文档并解析为 DlnaDevice;失败/非 AVTransport 设备返回 null。
-  Future<DlnaDevice?> _resolve(String location) async {
+  Future<DlnaDevice?> _resolve(String location, http.Client client) async {
     try {
       final uri = Uri.parse(location);
-      final res = await http.get(uri).timeout(const Duration(seconds: 3));
+      if (uri.scheme != 'http' && uri.scheme != 'https') return null;
+      final res = await client.get(uri).timeout(const Duration(seconds: 3));
       if (res.statusCode != 200) return null;
-      final desc = parseDeviceDescription(res.body, uri);
+      final body = utf8.decode(res.bodyBytes, allowMalformed: true);
+      final desc = parseDeviceDescription(body, uri);
       if (desc == null) return null;
       return DlnaDevice(
         udn: desc.udn,

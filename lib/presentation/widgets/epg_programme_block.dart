@@ -5,6 +5,8 @@ import 'package:xplayer/shared/components/x_base_button.dart';
 
 /// 时间轴上的单个节目块。live=正在播,高亮。点击/OK 触发 onTap。
 class EpgProgrammeBlock extends StatelessWidget {
+  static final DateFormat _hhmmFmt = DateFormat('HH:mm');
+
   final Programme programme;
   final bool live;
   final VoidCallback onTap;
@@ -16,11 +18,12 @@ class EpgProgrammeBlock extends StatelessWidget {
     required this.onTap,
   });
 
-  String _t(DateTime d) => DateFormat('HH:mm').format(d.toLocal());
+  static String _t(DateTime d) => _hhmmFmt.format(d.toLocal());
 
   @override
   Widget build(BuildContext context) {
     final primary = Theme.of(context).primaryColor;
+    final timeRange = '${_t(programme.start)}–${_t(programme.stop)}';
     return XBaseButton(
       onPressed: onTap,
       child: (isFocus) => Container(
@@ -48,17 +51,20 @@ class EpgProgrammeBlock extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600),
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
             ),
             const SizedBox(height: 2),
             Text(
-              '${_t(programme.start)}–${_t(programme.stop)}',
+              timeRange,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  color: Colors.white.withOpacity(0.7), fontSize: 11),
+                color: Colors.white.withOpacity(0.7),
+                fontSize: 11,
+              ),
             ),
           ],
         ),

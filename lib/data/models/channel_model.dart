@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 class Source {
   final String title;
@@ -17,9 +18,9 @@ class Source {
 
   factory Source.fromJson(Map<String, dynamic> json) {
     return Source(
-      title: json['title'],
-      link: json['link'],
-      groupTitle: json['groupTitle'],
+      title: json['title']?.toString() ?? '',
+      link: json['link']?.toString() ?? '',
+      groupTitle: json['groupTitle']?.toString() ?? '',
       attributes: _parseAttributes(json['attributes']),
       duration: int.tryParse('${json['duration']}') ?? -1,
     );
@@ -55,22 +56,24 @@ class Channel {
 
   factory Channel.fromJson(Map<String, dynamic> json) {
     List<Source> sources = [];
-    if (json['source'] != null && json['source'] is List) {
-      sources = (json['source'] as List)
-          .map((item) => Source.fromJson(item))
+    final rawSource = json['source'];
+    if (rawSource is List) {
+      sources = rawSource
+          .whereType<Map>()
+          .map((item) => Source.fromJson(Map<String, dynamic>.from(item)))
           .toList();
     }
 
     return Channel(
-      id: json['id'] ?? '',
-      name: json['name'] ?? '',
-      logo: json['logo'],
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      logo: json['logo']?.toString(),
       source: sources,
       createdAt: json['created_at'] != null
-          ? DateTime.parse(json['created_at'])
+          ? DateTime.tryParse(json['created_at'].toString())
           : null,
       updatedAt: json['updated_at'] != null
-          ? DateTime.parse(json['updated_at'])
+          ? DateTime.tryParse(json['updated_at'].toString())
           : null,
     );
   }
@@ -92,18 +95,15 @@ Map<String, String> _parseAttributes(Object? attributesString) {
   if (attributesString is Map) {
     return attributesString.map((key, value) => MapEntry('$key', '$value'));
   }
-  Map<String, String> attributesMap = {};
+  final attributesMap = <String, String>{};
   if (attributesString is String && attributesString.isNotEmpty) {
-    try {
-      final attributePairs = attributesString.split(', ');
-      for (var pair in attributePairs) {
-        final separator = pair.indexOf(': ');
-        if (separator > 0) {
-          attributesMap[pair.substring(0, separator)] = pair.substring(separator + 2);
-        }
+    final attributePairs = attributesString.split(', ');
+    for (final pair in attributePairs) {
+      final separator = pair.indexOf(': ');
+      if (separator > 0) {
+        attributesMap[pair.substring(0, separator)] =
+            pair.substring(separator + 2);
       }
-    } catch (e) {
-      print('Failed to parse attributes: $e');
     }
   }
   return attributesMap;
@@ -124,10 +124,19 @@ List<Channel> parseChannels(String jsonString) {
       channelsJson = [];
     }
     return channelsJson
-        .map((json) => Channel.fromJson(json as Map<String, dynamic>))
+        .whereType<Map>()
+        .map((item) => Channel.fromJson(Map<String, dynamic>.from(item)))
         .toList();
-  } catch (err) {
-    print('Error parsing JSON: $err');
+  } catch (_) {
     return [];
   }
+}
+
+/// 大播放列表 JSON 反序列化放到后台 Isolate，避免阻塞主线程造成掉帧。
+Future<List<Channel>> parseChannelsAsync(String jsonString) async {
+  if (jsonString.trim().isEmpty) return [];
+  if (jsonString.length < 32768) {
+    return parseChannels(jsonString);
+  }
+  return Isolate.run(() => parseChannels(jsonString));
 }

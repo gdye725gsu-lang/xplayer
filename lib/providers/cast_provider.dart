@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:xplayer/services/cast/dlna_controller.dart';
 import 'package:xplayer/services/cast/dlna_device.dart';
 import 'package:xplayer/services/cast/dlna_discovery.dart';
-import 'package:xplayer/services/cast/dlna_controller.dart';
 
 enum CastState { idle, discovering, connecting, casting, error }
 
@@ -32,35 +32,65 @@ class CastProvider with ChangeNotifier {
 
   DlnaController? _ctrl;
   Timer? _poll;
+  bool _pollInFlight = false;
+  bool _disposed = false;
+
+  void _notify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
 
   /// 扫描局域网 DLNA 设备。
   Future<void> refresh() async {
     if (_state == CastState.discovering) return;
     _state = CastState.discovering;
     _error = null;
-    notifyListeners();
+    _notify();
     try {
       _devices = await _discovery.search();
     } catch (e) {
       _error = '$e';
     }
     _state = isCasting ? CastState.casting : CastState.idle;
-    notifyListeners();
+    _notify();
   }
 
   /// 把某地址投到设备。成功开始状态轮询。
-  Future<bool> castTo(DlnaDevice device,
-      {required String url, required String title}) async {
+  Future<bool> castTo(
+    DlnaDevice device, {
+    required String url,
+    required String title,
+  }) async {
+    _poll?.cancel();
+    _poll = null;
+    final previousCtrl = _ctrl;
+    _ctrl = null;
+    if (previousCtrl != null) {
+      try {
+        await previousCtrl.stop();
+      } catch (_) {}
+      previousCtrl.dispose();
+    }
+
     _state = CastState.connecting;
     _error = null;
-    notifyListeners();
+    _notify();
 
     final ctrl = DlnaController(device);
     final ok = await ctrl.setUriAndPlay(url, title: title);
+    if (_disposed) {
+      ctrl.dispose();
+      return false;
+    }
     if (!ok) {
+      ctrl.dispose();
+      _current = null;
+      _transport = null;
+      _position = Duration.zero;
       _state = CastState.error;
       _error = '该设备未能播放此源(可能不支持该格式/直播)';
-      notifyListeners();
+      _notify();
       return false;
     }
     _ctrl = ctrl;
@@ -68,7 +98,7 @@ class CastProvider with ChangeNotifier {
     _transport = 'PLAYING';
     _position = Duration.zero;
     _state = CastState.casting;
-    notifyListeners();
+    _notify();
     _startPolling();
     return true;
   }
@@ -76,13 +106,13 @@ class CastProvider with ChangeNotifier {
   Future<void> pause() async {
     await _ctrl?.pause();
     _transport = 'PAUSED_PLAYBACK';
-    notifyListeners();
+    _notify();
   }
 
   Future<void> play() async {
     await _ctrl?.play();
     _transport = 'PLAYING';
-    notifyListeners();
+    _notify();
   }
 
   /// 停止投屏(通知设备 Stop 并清理本地状态)。返回投屏时的最后进度,供手机续播。
@@ -90,42 +120,64 @@ class CastProvider with ChangeNotifier {
     final pos = _position;
     _poll?.cancel();
     _poll = null;
-    await _ctrl?.stop();
+    final ctrl = _ctrl;
     _ctrl = null;
     _current = null;
     _transport = null;
     _position = Duration.zero;
     _state = CastState.idle;
-    notifyListeners();
+    _notify();
+    if (ctrl != null) {
+      try {
+        await ctrl.stop();
+      } finally {
+        ctrl.dispose();
+      }
+    }
     return pos;
   }
 
   void _startPolling() {
     _poll?.cancel();
     _poll = Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (_pollInFlight || _disposed) return;
       final c = _ctrl;
       if (c == null) return;
-      final st = await c.transportState();
-      final pos = await c.position();
-      if (_ctrl == null) return; // 轮询期间已停止
-      if (st != null) _transport = st;
-      if (pos != null) _position = pos;
-      // 远端自然结束 → 退出投屏态
-      if (st == 'STOPPED' || st == 'NO_MEDIA_PRESENT') {
-        _poll?.cancel();
-        _poll = null;
-        _ctrl = null;
-        _current = null;
-        _transport = null;
-        _state = CastState.idle;
+      _pollInFlight = true;
+      try {
+        final results = await Future.wait<Object?>([
+          c.transportState(),
+          c.position(),
+        ]);
+        if (_disposed || !identical(_ctrl, c)) return;
+        final st = results[0] as String?;
+        final pos = results[1] as Duration?;
+        if (st != null) _transport = st;
+        if (pos != null) _position = pos;
+        // 远端自然结束 → 退出投屏态
+        if (st == 'STOPPED' || st == 'NO_MEDIA_PRESENT') {
+          _poll?.cancel();
+          _poll = null;
+          _ctrl = null;
+          c.dispose();
+          _current = null;
+          _transport = null;
+          _state = CastState.idle;
+        }
+        _notify();
+      } finally {
+        _pollInFlight = false;
       }
-      notifyListeners();
     });
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _poll?.cancel();
+    _poll = null;
+    _ctrl?.dispose();
+    _ctrl = null;
     super.dispose();
   }
 }

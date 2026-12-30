@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:xml/xml.dart';
 
 /// DLNA/UPnP AVTransport 的纯函数层:设备描述解析 + SOAP 报文构造 + 响应解析。
@@ -13,6 +14,15 @@ class DlnaDescription {
   const DlnaDescription(this.udn, this.friendlyName, this.controlUrl);
 }
 
+String? _childText(XmlElement parent, String localName) {
+  for (final node in parent.childElements) {
+    if (node.name.local == localName) {
+      return node.innerText.trim();
+    }
+  }
+  return null;
+}
+
 /// 解析设备描述 XML;无 AVTransport 服务则返回 null。
 /// [location] 为该文档的 URL,用于解析相对的 controlURL / URLBase。
 DlnaDescription? parseDeviceDescription(String xmlStr, Uri location) {
@@ -24,16 +34,25 @@ DlnaDescription? parseDeviceDescription(String xmlStr, Uri location) {
   }
 
   String? firstText(String name) {
-    final it = doc.findAllElements(name);
+    final it = doc.findAllElements(name, namespace: '*');
     return it.isEmpty ? null : it.first.innerText.trim();
   }
 
-  // 找 AVTransport 服务节点,取其 controlURL
+  // 找 AVTransport 服务节点,取其 controlURL 及所属 <device> 节点
   String? controlPath;
-  for (final svc in doc.findAllElements('service')) {
-    final type = svc.getElement('serviceType')?.innerText ?? '';
+  XmlElement? ownerDevice;
+  for (final svc in doc.findAllElements('service', namespace: '*')) {
+    final type = _childText(svc, 'serviceType') ?? '';
     if (type.contains('AVTransport')) {
-      controlPath = svc.getElement('controlURL')?.innerText.trim();
+      controlPath = _childText(svc, 'controlURL');
+      XmlNode? p = svc.parent;
+      while (p != null) {
+        if (p is XmlElement && p.name.local == 'device') {
+          ownerDevice = p;
+          break;
+        }
+        p = p.parent;
+      }
       break;
     }
   }
@@ -46,14 +65,21 @@ DlnaDescription? parseDeviceDescription(String xmlStr, Uri location) {
       : location;
   final controlUrl = base.resolve(controlPath);
 
-  final friendly = firstText('friendlyName') ?? 'DLNA 设备';
-  final udn = firstText('UDN') ?? location.toString();
+  final friendly = (ownerDevice != null
+          ? _childText(ownerDevice, 'friendlyName')
+          : null) ??
+      firstText('friendlyName') ??
+      'DLNA 设备';
+  final udn =
+      (ownerDevice != null ? _childText(ownerDevice, 'UDN') : null) ??
+          firstText('UDN') ??
+          location.toString();
   return DlnaDescription(udn, friendly, controlUrl);
 }
 
 /// 从 SSDP 响应原文里取 LOCATION 头(大小写不敏感)。
 String? parseSsdpLocation(String response) {
-  for (final line in response.split(RegExp(r'\r?\n'))) {
+  for (final line in const LineSplitter().convert(response)) {
     final idx = line.indexOf(':');
     if (idx <= 0) continue;
     final key = line.substring(0, idx).trim().toLowerCase();
@@ -110,7 +136,7 @@ String buildGetPositionInfo() => _envelope('GetPositionInfo', '');
 String? parseTransportState(String soapXml) {
   try {
     final doc = XmlDocument.parse(soapXml);
-    final e = doc.findAllElements('CurrentTransportState');
+    final e = doc.findAllElements('CurrentTransportState', namespace: '*');
     return e.isEmpty ? null : e.first.innerText.trim();
   } catch (_) {
     return null;
@@ -121,7 +147,7 @@ String? parseTransportState(String soapXml) {
 Duration? parsePositionRelTime(String soapXml) {
   try {
     final doc = XmlDocument.parse(soapXml);
-    final e = doc.findAllElements('RelTime');
+    final e = doc.findAllElements('RelTime', namespace: '*');
     if (e.isEmpty) return null;
     return _parseHms(e.first.innerText.trim());
   } catch (_) {
@@ -131,12 +157,14 @@ Duration? parsePositionRelTime(String soapXml) {
 
 /// 解析 "H:MM:SS" / "HH:MM:SS.fff" 形式的时间。
 Duration? _parseHms(String s) {
+  if (s.startsWith('-')) return null;
   final parts = s.split(':');
   if (parts.length != 3) return null;
   final h = int.tryParse(parts[0]);
   final m = int.tryParse(parts[1]);
   final sec = double.tryParse(parts[2]);
   if (h == null || m == null || sec == null) return null;
+  if (h < 0 || m < 0 || sec < 0 || sec.isNaN || sec.isInfinite) return null;
   return Duration(
       hours: h, minutes: m, milliseconds: (sec * 1000).round());
 }

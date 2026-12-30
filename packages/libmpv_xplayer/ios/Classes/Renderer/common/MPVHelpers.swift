@@ -1,9 +1,11 @@
 public enum MPVHelpers {
-  public static func checkError(_ status: CInt) {
+  @discardableResult
+  public static func checkError(_ status: CInt) -> Bool {
     if status < 0 {
       NSLog("MPVHelpers: error: \(String(cString: mpv_error_string(status)))")
-      exit(1)
+      return false
     }
+    return true
   }
 
   public static func getVideoOutParams(
@@ -20,7 +22,10 @@ public enum MPVHelpers {
       return MPVVideoOutParams.empty
     }
 
-    let map: mpv_node_list = node.u.list!.pointee
+    guard let listPtr = node.u.list else {
+      return MPVVideoOutParams.empty
+    }
+    let map: mpv_node_list = listPtr.pointee
     if map.num == 0 {
       return MPVVideoOutParams.empty
     }

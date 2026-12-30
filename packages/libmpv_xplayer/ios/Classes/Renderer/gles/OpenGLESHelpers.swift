@@ -2,14 +2,17 @@ import OpenGLES
 import UIKit
 
 public class OpenGLESHelpers {
-  static public func createContext() -> EAGLContext {
-    let context = EAGLContext(api: .openGLES3)
-    return context!
+  static public func createContext() -> EAGLContext? {
+    guard let context = EAGLContext(api: .openGLES3) ?? EAGLContext(api: .openGLES2) else {
+      NSLog("OpenGLESHelpers: unable to create EAGLContext")
+      return nil
+    }
+    return context
   }
 
   static public func createTextureCache(
     _ context: EAGLContext
-  ) -> CVOpenGLESTextureCache {
+  ) -> CVOpenGLESTextureCache? {
     var textureCache: CVOpenGLESTextureCache?
 
     let cvret: CVReturn = CVOpenGLESTextureCacheCreate(
@@ -19,12 +22,15 @@ public class OpenGLESHelpers {
       nil,
       &textureCache
     )
-    assert(cvret == kCVReturnSuccess, "CVOpenGLESTextureCacheCreate")
+    guard cvret == kCVReturnSuccess, let cache = textureCache else {
+      NSLog("OpenGLESHelpers: CVOpenGLESTextureCacheCreate failed: \(cvret)")
+      return nil
+    }
 
-    return textureCache!
+    return cache
   }
 
-  static public func createPixelBuffer(_ size: CGSize) -> CVPixelBuffer {
+  static public func createPixelBuffer(_ size: CGSize) -> CVPixelBuffer? {
     var pixelBuffer: CVPixelBuffer?
 
     let attrs =
@@ -40,16 +46,19 @@ public class OpenGLESHelpers {
       attrs,
       &pixelBuffer
     )
-    assert(cvret == kCVReturnSuccess, "CVPixelBufferCreate")
+    guard cvret == kCVReturnSuccess, let buffer = pixelBuffer else {
+      NSLog("OpenGLESHelpers: CVPixelBufferCreate failed: \(cvret)")
+      return nil
+    }
 
-    return pixelBuffer!
+    return buffer
   }
 
   static public func createTexture(
     _ textureCache: CVOpenGLESTextureCache,
     _ pixelBuffer: CVPixelBuffer,
     _ size: CGSize
-  ) -> CVOpenGLESTexture {
+  ) -> CVOpenGLESTexture? {
     var texture: CVOpenGLESTexture?
 
     let cvret: CVReturn = CVOpenGLESTextureCacheCreateTextureFromImage(
@@ -66,12 +75,12 @@ public class OpenGLESHelpers {
       0,
       &texture
     )
-    assert(
-      cvret == kCVReturnSuccess,
-      "CVOpenGLESTextureCacheCreateTextureFromImage"
-    )
+    guard cvret == kCVReturnSuccess, let created = texture else {
+      NSLog("OpenGLESHelpers: CVOpenGLESTextureCacheCreateTextureFromImage failed: \(cvret)")
+      return nil
+    }
 
-    return texture!
+    return created
   }
 
   public enum FrameBufferError: Error {
@@ -125,23 +134,15 @@ public class OpenGLESHelpers {
 
   static public func deleteTextureCache(_ textureCache: CVOpenGLESTextureCache) {
     CVOpenGLESTextureCacheFlush(textureCache, 0)
-
-    // 'CVOpenGLESTextureCacheRelease' is unavailable: Core Foundation objects are
-    // automatically memory managed
   }
 
   static public func deletePixeBuffer(
     _ context: EAGLContext,
     _ pixelBuffer: CVPixelBuffer
   ) {
-    // 'CVPixelBufferRelease' is unavailable: Core Foundation objects are
-    // automatically memory managed
+    // Core Foundation objects are automatically memory managed
   }
 
-  // BUG: `glDeleteTextures` does not release `CVOpenGLESTexture`.
-  // `CVOpenGLESTextureCache` retains a direct or indirect reference to
-  // `IOSurface`, which causes a memory leak until `CVOpenGLESTextureCache` is
-  // released.
   static public func deleteTexture(
     _ context: EAGLContext,
     _ texture: CVOpenGLESTexture

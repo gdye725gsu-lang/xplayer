@@ -12,6 +12,7 @@ class VideoPlayerBackend implements XPlayerBackend {
   final _controller = ValueNotifier<VideoPlayerController?>(null);
   final _notifier = ValueNotifier(const XPlayerValue());
   Future<void>? _releasing;
+  int _generation = 0;
 
   @override
   ValueListenable<XPlayerValue> get notifier => _notifier;
@@ -54,7 +55,8 @@ class VideoPlayerBackend implements XPlayerBackend {
     String url, {
     Map<String, String> headers = const {},
   }) async {
-    await dispose();
+    await _detachCurrentController();
+    final gen = ++_generation;
     // Android:强制 textureView。原因有二:① 清晰度走原生引擎(NativePlayerBackend),
     // video_player 仅作降级,纹理最稳;② 全局透明(原生 hole-punch 所需)下,
     // platformView(Hybrid Composition)会与透明 FlutterView 冲突卡死。
@@ -74,10 +76,17 @@ class VideoPlayerBackend implements XPlayerBackend {
           : VideoViewType.textureView,
       videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
     );
+    if (gen != _generation) {
+      await c.dispose();
+      throw StateError('Playback cancelled');
+    }
     _controller.value = c;
     c.addListener(_onChanged);
     await c.initialize();
-    if (_controller.value == c) _onChanged();
+    if (gen != _generation || _controller.value != c) {
+      throw StateError('Playback cancelled');
+    }
+    _onChanged();
   }
 
   void _onChanged() {
@@ -104,8 +113,7 @@ class VideoPlayerBackend implements XPlayerBackend {
   Future<void> seekTo(Duration position) async =>
       _controller.value?.seekTo(position);
 
-  @override
-  Future<void> dispose() {
+  Future<void> _detachCurrentController() {
     final c = _controller.value;
     if (c == null) return _releasing ?? Future<void>.value();
 
@@ -120,18 +128,30 @@ class VideoPlayerBackend implements XPlayerBackend {
   }
 
   @override
+  Future<void> dispose() {
+    _generation++;
+    return _detachCurrentController();
+  }
+
+  @override
   Widget buildView() {
-    final c = _controller.value;
-    if (c == null || !c.value.isInitialized || c.value.aspectRatio <= 0) {
-      return const SizedBox.shrink();
-    }
-    final view = AspectRatio(
-      aspectRatio: c.value.aspectRatio,
-      child: VideoPlayer(c),
-    );
     return ValueListenableBuilder<VideoPlayerController?>(
       valueListenable: _controller,
-      builder: (_, active, _) => active == c ? view : const SizedBox.shrink(),
+      builder: (_, active, _) {
+        if (active == null) return const SizedBox.shrink();
+        return ValueListenableBuilder<VideoPlayerValue>(
+          valueListenable: active,
+          builder: (_, value, _) {
+            if (!value.isInitialized || value.aspectRatio <= 0) {
+              return const SizedBox.shrink();
+            }
+            return AspectRatio(
+              aspectRatio: value.aspectRatio,
+              child: VideoPlayer(active),
+            );
+          },
+        );
+      },
     );
   }
 }

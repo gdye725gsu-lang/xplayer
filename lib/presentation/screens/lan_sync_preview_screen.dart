@@ -208,20 +208,24 @@ class _LanSyncPreviewScreenState extends State<LanSyncPreviewScreen> {
             ]),
           _section(l.favorites, [
             for (final f in b.favorites)
-              _check(
-                f['name'] as String? ?? (f['id'] as String),
-                null,
-                _favoriteIds.contains(f['id']),
-                (v) {
-                  setState(() {
-                    if (v == true) {
-                      _favoriteIds.add(f['id'] as String);
-                    } else {
-                      _favoriteIds.remove(f['id'] as String);
-                    }
-                  });
-                },
-              ),
+              if (f['id'] is String && (f['id'] as String).isNotEmpty)
+                _check(
+                  (f['name'] is String && (f['name'] as String).isNotEmpty)
+                      ? f['name'] as String
+                      : f['id'] as String,
+                  null,
+                  _favoriteIds.contains(f['id'] as String),
+                  (v) {
+                    final id = f['id'] as String;
+                    setState(() {
+                      if (v == true) {
+                        _favoriteIds.add(id);
+                      } else {
+                        _favoriteIds.remove(id);
+                      }
+                    });
+                  },
+                ),
           ]),
           _section(l.syncSecFollowed, [
             for (final keyword in b.followedTitles)

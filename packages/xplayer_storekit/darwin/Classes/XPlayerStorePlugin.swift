@@ -173,6 +173,7 @@ public final class XPlayerCloudPlugin: NSObject, FlutterPlugin {
 public final class XPlayerStorePlugin: NSObject, FlutterPlugin {
     private let notifyChanges: () -> Void
     private var updates: Task<Void, Never>?
+    private var cachedLegacyLanAccess: Bool?
     private let tiers: Set<String> = ["monthly", "yearly", "lifetime"]
     private let prefix = "com.tntlikely.xplayer.pro."
 
@@ -302,11 +303,16 @@ public final class XPlayerStorePlugin: NSObject, FlutterPlugin {
     }
 
     @available(iOS 15, macOS 12, *)
-    private func checkLegacyLanAccess() async -> Bool {
+    @MainActor private func checkLegacyLanAccess() async -> Bool {
+        if let cached = cachedLegacyLanAccess {
+            return cached
+        }
         if #available(iOS 16.0, macOS 13.0, *) {
-            if case .verified(let appTx) = try? await AppTransaction.shared,
-               appTx.environment == .production {
-                return Self.isPre280ProductionVersion(appTx.originalAppVersion)
+            if case .verified(let appTx) = try? await AppTransaction.shared {
+                let eligible = appTx.environment == .production
+                    && Self.isPre280ProductionVersion(appTx.originalAppVersion)
+                cachedLegacyLanAccess = eligible
+                return eligible
             }
         }
         return false

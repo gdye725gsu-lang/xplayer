@@ -4,6 +4,15 @@ import 'dart:io';
 
 import 'playback_source.dart';
 
+final RegExp _unsupportedMasterTagRegex = RegExp(
+  r'^#EXT-X-(MEDIA|SESSION-KEY|DEFINE):',
+  multiLine: true,
+);
+final RegExp _renditionGroupRegex = RegExp(
+  r'(?:^|,)\s*(AUDIO|VIDEO|SUBTITLES|CLOSED-CAPTIONS)=',
+);
+final RegExp _bandwidthRegex = RegExp(r'(?:^|,)\s*BANDWIDTH=(\d+)');
+
 /// Avoid probing/downloading every muxed HLS rendition in libavformat before
 /// playback. Masters with external audio, subtitles or shared state stay intact.
 /// The platform players retain their own adaptive streaming behavior.
@@ -28,17 +37,25 @@ Future<PlaybackSource> prepareHlsStartup(
     final response = await request.close();
     if (response.statusCode != HttpStatus.ok) return source;
     final bytes = <int>[];
+    var checkedHeader = false;
     await for (final chunk in response) {
       bytes.addAll(chunk);
+      if (!checkedHeader && bytes.length >= 64) {
+        checkedHeader = true;
+        final prefix = utf8
+            .decode(bytes.sublist(0, 64), allowMalformed: true)
+            .replaceFirst('\uFEFF', '')
+            .trimLeft();
+        if (!prefix.startsWith('#EXTM3U')) return source;
+      }
       if (bytes.length > 256 * 1024) return source;
     }
-    final text = utf8.decode(bytes);
+    final text = utf8
+        .decode(bytes, allowMalformed: true)
+        .replaceFirst('\uFEFF', '');
     if (!text.trimLeft().startsWith('#EXTM3U') ||
         !text.contains('#EXT-X-STREAM-INF:') ||
-        RegExp(
-          r'^#EXT-X-(MEDIA|SESSION-KEY|DEFINE):',
-          multiLine: true,
-        ).hasMatch(text)) {
+        _unsupportedMasterTagRegex.hasMatch(text)) {
       return source;
     }
     var base = uri;
@@ -53,19 +70,14 @@ Future<PlaybackSource> prepareHlsStartup(
         attributes = value.substring('#EXT-X-STREAM-INF:'.length);
         // Selecting the media URL would lose rendition groups declared in the
         // master, including audio-only fallback and accessibility tracks.
-        if (RegExp(
-          r'(?:^|,)\s*(AUDIO|VIDEO|SUBTITLES|CLOSED-CAPTIONS)=',
-        ).hasMatch(attributes)) {
+        if (_renditionGroupRegex.hasMatch(attributes)) {
           return source;
         }
       } else if (value.isNotEmpty &&
           !value.startsWith('#') &&
           attributes != null) {
         final bandwidth = int.tryParse(
-          RegExp(
-                r'(?:^|,)\s*BANDWIDTH=(\d+)',
-              ).firstMatch(attributes)?.group(1) ??
-              '',
+          _bandwidthRegex.firstMatch(attributes)?.group(1) ?? '',
         );
         final target = base.resolve(value);
         if (bandwidth == null ||

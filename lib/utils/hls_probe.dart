@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:xplayer/services/update/update_proxy.dart';
 import 'package:xplayer_player/xplayer_player.dart'
     show PlaybackSource, StreamFormat;
 
@@ -78,19 +81,21 @@ class HlsProbeResult {
   /// 最高分辨率变体(按线数,其次带宽)
   HlsVariant? get best {
     if (variants.isEmpty) return null;
-    final sorted = [...variants]..sort((a, b) {
-        final la = a.lines ?? 0, lb = b.lines ?? 0;
-        if (la != lb) return lb - la;
-        return (b.bandwidth ?? 0) - (a.bandwidth ?? 0);
-      });
-    return sorted.first;
+    var bestItem = variants.first;
+    for (var i = 1; i < variants.length; i++) {
+      final candidate = variants[i];
+      final la = bestItem.lines ?? 0;
+      final lb = candidate.lines ?? 0;
+      if (lb > la ||
+          (lb == la && (candidate.bandwidth ?? 0) > (bestItem.bandwidth ?? 0))) {
+        bestItem = candidate;
+      }
+    }
+    return bestItem;
   }
 }
 
 /// 拉取并解析 HLS master 清单,列出所有码率变体。
-///
-/// 用途:验证"画面模糊是否因为 ExoPlayer 自适应选了低清档"——
-/// 把这里列出的最高变体分辨率,和信息栏正在播的分辨率对比即可定方向。
 Future<HlsProbeResult> probeHlsVariants(
   String url, {
   Duration timeout = const Duration(seconds: 8),
@@ -100,14 +105,27 @@ Future<HlsProbeResult> probeHlsVariants(
   if (source.format != StreamFormat.hls) {
     return const HlsProbeResult(notHls: true);
   }
+  final parsedUri = Uri.tryParse(source.url);
+  if (parsedUri == null ||
+      (parsedUri.scheme != 'http' && parsedUri.scheme != 'https')) {
+    return const HlsProbeResult(notHls: true);
+  }
 
   final client = HttpClient();
   client.connectionTimeout = timeout;
   client.userAgent = source.headers.entries
-      .where((e) => e.key.toLowerCase() == 'user-agent').firstOrNull?.value ?? 'XPlayer';
+          .where((e) => e.key.toLowerCase() == 'user-agent')
+          .firstOrNull
+          ?.value ??
+      'XPlayer';
   client.badCertificateCallback = (cert, host, port) => true; // IPTV 常用自签证书
+  final sourceProxy = await UpdateProxy.forSource();
+  if (sourceProxy != null) {
+    client.findProxy = (_) => 'PROXY $sourceProxy';
+  }
+
   try {
-    final req = await client.getUrl(Uri.parse(source.url)).timeout(timeout);
+    final req = await client.getUrl(parsedUri).timeout(timeout);
     req.headers.set(HttpHeaders.userAgentHeader, 'XPlayer');
     source.headers.forEach((key, value) => req.headers.set(key, value));
     final resp = await req.close().timeout(timeout);
@@ -115,12 +133,16 @@ Future<HlsProbeResult> probeHlsVariants(
       return HlsProbeResult(error: 'HTTP ${resp.statusCode}');
     }
 
-    final buf = StringBuffer();
+    final bytes = <int>[];
     await for (final chunk in resp.timeout(timeout)) {
-      buf.write(String.fromCharCodes(chunk));
-      if (buf.length > 262144) break; // master 清单很小,256KB 足够
+      final remaining = 262144 - bytes.length;
+      if (remaining <= 0) break;
+      bytes.addAll(
+        chunk.length <= remaining ? chunk : chunk.sublist(0, remaining),
+      );
+      if (bytes.length >= 262144) break; // master 清单很小,256KB 足够
     }
-    final text = buf.toString();
+    final text = utf8.decode(bytes, allowMalformed: true);
     if (!text.contains('#EXTM3U')) {
       return const HlsProbeResult(error: '非标准 m3u8');
     }
@@ -129,7 +151,7 @@ Future<HlsProbeResult> probeHlsVariants(
       return const HlsProbeResult(isMaster: false);
     }
 
-    var effectiveUri = Uri.parse(source.url);
+    var effectiveUri = parsedUri;
     for (final redirect in resp.redirects) {
       effectiveUri = effectiveUri.resolveUri(redirect.location);
     }
@@ -145,9 +167,20 @@ Future<HlsProbeResult> probeHlsVariants(
   }
 }
 
+final Map<String, RegExp> _hlsAttrRegexes = {
+  for (final key in const [
+    'AVERAGE-BANDWIDTH',
+    'BANDWIDTH',
+    'RESOLUTION',
+    'CODECS',
+    'FRAME-RATE',
+  ])
+    key: RegExp('(?:^|,)\\s*$key=("[^"]*"|[^,]*)'),
+};
+
 List<HlsVariant> _parseStreamInf(String text, Uri baseUri) {
   final out = <HlsVariant>[];
-  final lines = text.split(RegExp(r'\r?\n'));
+  final lines = const LineSplitter().convert(text);
   for (int i = 0; i < lines.length; i++) {
     final t = lines[i].trim();
     if (!t.startsWith('#EXT-X-STREAM-INF:')) continue;
@@ -162,12 +195,13 @@ List<HlsVariant> _parseStreamInf(String text, Uri baseUri) {
     }
     if (uri == null) continue; // 没有对应媒体清单地址,跳过
     final abs = baseUri.resolve(uri).toString();
+    final res = _parseRes(attrs);
     out.add(HlsVariant(
       url: abs,
       bandwidth: _parseInt(_attr(attrs, 'AVERAGE-BANDWIDTH')) ??
           _parseInt(_attr(attrs, 'BANDWIDTH')),
-      width: _parseRes(attrs)?.$1,
-      height: _parseRes(attrs)?.$2,
+      width: res?.$1,
+      height: res?.$2,
       codecs: _attr(attrs, 'CODECS')?.replaceAll('"', ''),
       frameRate: _attr(attrs, 'FRAME-RATE'),
     ));
@@ -177,8 +211,10 @@ List<HlsVariant> _parseStreamInf(String text, Uri baseUri) {
 
 /// 取属性值;支持带引号的值(CODECS="...")
 String? _attr(String attrs, String key) {
-  // 匹配 KEY=value(value 可带引号,内部不含逗号或被引号包裹)
-  final re = RegExp('(?:^|,)\\s*$key=("[^"]*"|[^,]*)');
+  final re = _hlsAttrRegexes.putIfAbsent(
+    key,
+    () => RegExp('(?:^|,)\\s*$key=("[^"]*"|[^,]*)'),
+  );
   final m = re.firstMatch(attrs);
   return m?.group(1)?.trim();
 }

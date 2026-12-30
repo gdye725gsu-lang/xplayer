@@ -31,21 +31,23 @@ public class VideoOutput: NSObject {
   private let worker: Worker = .init()
   private var width: Int64?
   private var height: Int64?
-  private var texture: ResizableTextureProtocol!
+  private var texture: ResizableTextureProtocol?
   private var textureId: Int64 = -1
   private var currentSize: CGSize = CGSize.zero
   private var disposed: Bool = false
+  private var shuttingDown: Bool = false
 
-  init(
+  init?(
     handle: Int64,
     configuration: VideoOutputConfiguration,
     registry: FlutterTextureRegistry,
     textureUpdateCallback: @escaping TextureUpdateCallback
   ) {
-    let handle = OpaquePointer(bitPattern: Int(handle))
-    assert(handle != nil, "handle casting")
+    guard let ptr = OpaquePointer(bitPattern: Int(handle)) else {
+      return nil
+    }
 
-    self.handle = handle!
+    self.handle = ptr
     width = configuration.width
     height = configuration.height
     enableHardwareAcceleration = configuration.enableHardwareAcceleration
@@ -54,26 +56,49 @@ public class VideoOutput: NSObject {
 
     super.init()
 
-    worker.enqueue {
-      self._init()
+    worker.enqueue { [weak self] in
+      self?._init()
     }
   }
 
   deinit {
-    worker.cancel()
-
     disposed = true
-    disposeTextureId()
+    if !shuttingDown {
+      worker.cancel()
+      disposeTextureId()
+    }
+  }
+
+  /// Tears down `mpv_render_context` and OpenGL resources on the render worker
+  /// thread before notifying `completion` on the main thread, preventing
+  /// `mpv_terminate_destroy` use-after-free without blocking the UI thread.
+  public func dispose(completion: @escaping () -> Void) {
+    if shuttingDown {
+      DispatchQueue.main.async(execute: completion)
+      return
+    }
+    disposed = true
+    shuttingDown = true
+    // Keep `self` alive until the worker thread finishes releasing `texture`.
+    worker.shutdown {
+      self.texture = nil
+      DispatchQueue.main.async {
+        self.disposeTextureId()
+        completion()
+      }
+    }
   }
 
   public func setSize(width: Int64?, height: Int64?) {
-    worker.enqueue {
+    worker.enqueue { [weak self] in
+      guard let self = self, !self.disposed else { return }
       self.width = width
       self.height = height
     }
   }
 
   private func _init() {
+    if disposed { return }
     let enableHardwareAcceleration =
       VideoOutput.isSimulator ? false : enableHardwareAcceleration
 
@@ -89,8 +114,7 @@ public class VideoOutput: NSObject {
 
     let update: () -> Void = { [weak self] in self?.updateCallback() }
     if enableHardwareAcceleration,
-      let hardware = TextureHW(handle: handle, updateCallback: update)
-    {
+       let hardware = TextureHW(handle: handle, updateCallback: update) {
       texture = SafeResizableTexture(hardware)
     } else {
       if enableHardwareAcceleration {
@@ -99,32 +123,22 @@ public class VideoOutput: NSObject {
       texture = SafeResizableTexture(
         TextureSW(
           handle: handle,
-          // Use `weak self` to prevent memory leaks
-          updateCallback: { [weak self]() in
-            guard let that = self else {
-              return
-            }
-            that.updateCallback()
-          }
+          updateCallback: update
         )
       )
     }
 
     // Never make the render worker wait on the platform thread: Dart may be
     // calling the normal mpv API there. libmpv forbids that lock dependency.
-    DispatchQueue.main.async { [weak self]() in
-      guard let that = self else {
-        return
-      }
-      that.registerTextureId()
+    DispatchQueue.main.async { [weak self] in
+      self?.registerTextureId()
     }
   }
 
   // Must be run on the main thread
   private func registerTextureId() {
-    // Textures must be registered on the platform thread.
+    guard !disposed, let texture = texture else { return }
     textureId = registry.register(texture)
-    // textureUpdateCallback must run on the main thread
     textureUpdateCallback(textureId, CGSize(width: 0, height: 0))
   }
 
@@ -132,19 +146,27 @@ public class VideoOutput: NSObject {
     let registry_ = self.registry
     let textureId_ = self.textureId
     textureId = -1
-    DispatchQueue.main.async {
-      // Textures must be unregistered on the platform thread
+    guard textureId_ >= 0 else { return }
+    if Thread.isMainThread {
       registry_.unregisterTexture(textureId_)
+    } else {
+      DispatchQueue.main.async {
+        registry_.unregisterTexture(textureId_)
+      }
     }
   }
 
   public func updateCallback() {
-    worker.enqueue {
-      self._updateCallback()
+    if disposed { return }
+    worker.enqueue { [weak self] in
+      self?._updateCallback()
     }
   }
 
   private func _updateCallback() {
+    guard !disposed, let texture = texture else {
+      return
+    }
     let size = videoSize
 
     if size.width == 0 || size.height == 0 {
@@ -156,8 +178,7 @@ public class VideoOutput: NSObject {
 
       texture.resize(size)
       DispatchQueue.main.async { [weak self] in
-        guard let that = self else { return }
-        // textureUpdateCallback must run on the main thread
+        guard let that = self, !that.disposed, that.textureId >= 0 else { return }
         that.textureUpdateCallback(that.textureId, size)
       }
     }
@@ -168,29 +189,28 @@ public class VideoOutput: NSObject {
 
     texture.render(size)
     DispatchQueue.main.async { [weak self] in
-      guard let that = self else { return }
-      // Textures must be marked as available from the main thread
+      guard let that = self, !that.disposed, that.textureId >= 0 else { return }
       that.registry.textureFrameAvailable(that.textureId)
     }
   }
 
-    private var videoSize: CGSize {
-        // fixed size
-        if width != nil && height != nil {
-            return CGSize(
-                width: Double(width!),
-                height: Double(height!)
-            )
-        }
+  private var videoSize: CGSize {
+    if let w = width, let h = height {
+      return CGSize(width: Double(w), height: Double(h))
+    }
 
-        let params = MPVHelpers.getVideoOutParams(handle)
-        return CGSize(
-            width: Double(width ?? (params.rotate == 0 || params.rotate == 180
-                                    ? params.dw
-                                    : params.dh)),
-            height: Double(height ?? (params.rotate == 0 || params.rotate == 180
-                                      ? params.dh
-                                      : params.dw))
-        )
+    let params = MPVHelpers.getVideoOutParams(handle)
+    return CGSize(
+      width: Double(
+        width ?? (params.rotate == 0 || params.rotate == 180
+          ? params.dw
+          : params.dh)
+      ),
+      height: Double(
+        height ?? (params.rotate == 0 || params.rotate == 180
+          ? params.dh
+          : params.dw)
+      )
+    )
   }
 }

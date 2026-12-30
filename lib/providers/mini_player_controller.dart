@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show Rect, Size, EdgeInsets;
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/widgets.dart' show WidgetsBinding, WidgetsBindingObserver, AppLifecycleState;
+import 'package:flutter/widgets.dart'
+    show WidgetsBinding, WidgetsBindingObserver, AppLifecycleState;
 import 'package:xplayer/data/models/channel_model.dart';
 import 'package:xplayer/services/player/x_player_backend.dart';
 
@@ -26,7 +27,12 @@ Rect miniCardRect(Size screen, EdgeInsets padding) {
 /// 卡片去掉顶部操作条后的视频子矩形(原生 SurfaceView 置顶渲染于此)。
 Rect miniVideoRect(Size screen, EdgeInsets padding) {
   final c = miniCardRect(screen, padding);
-  return Rect.fromLTWH(c.left, c.top + kMiniHeader, c.width, c.height - kMiniHeader);
+  return Rect.fromLTWH(
+    c.left,
+    c.top + kMiniHeader,
+    c.width,
+    c.height - kMiniHeader,
+  );
 }
 
 /// 跨路由持有播放器 backend,实现返回首页后的小窗续播。
@@ -41,6 +47,7 @@ class MiniPlayerController extends ChangeNotifier with WidgetsBindingObserver {
   Channel? _channel;
   List<Channel> _favorites = const [];
   PlayerMode _mode = PlayerMode.none;
+  bool _disposed = false;
 
   /// 切后台(如按 HOME 退到电视桌面)时,暂停小窗续播,避免后台还在出声。
   /// 全屏播放页的暂停由 PlayerScreen 自己处理,这里只管小窗态。
@@ -54,7 +61,15 @@ class MiniPlayerController extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
+    final owned = _mode == PlayerMode.mini ? _backend : null;
+    _backend = null;
+    _channel = null;
+    _mode = PlayerMode.none;
+    if (owned != null) {
+      owned.dispose();
+    }
     super.dispose();
   }
 
@@ -67,9 +82,12 @@ class MiniPlayerController extends ChangeNotifier with WidgetsBindingObserver {
   /// 若在 build/layout 阶段被调用(如新路由 initState 里 take()),延后到帧末通知,
   /// 否则 Consumer 的重建会被吞掉(小窗浮层不刷新/不消失)。
   void _safeNotify() {
+    if (_disposed) return;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
-      SchedulerBinding.instance.addPostFrameCallback((_) => notifyListeners());
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!_disposed) notifyListeners();
+      });
     } else {
       notifyListeners();
     }

@@ -1,10 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:xplayer/localization/app_localizations.dart';
+import 'package:xplayer/presentation/screens/lan_sync_preview_screen.dart';
 import 'package:xplayer/services/sync/config_bundle.dart';
 import 'package:xplayer/services/sync/lan_sync_discovery.dart';
-import 'package:xplayer/presentation/screens/lan_sync_preview_screen.dart';
 import 'package:xplayer/shared/components/x_base_button.dart';
 import 'package:xplayer/utils/toast.dart';
 
@@ -17,6 +18,8 @@ class LanSyncScreen extends StatefulWidget {
 }
 
 class _LanSyncScreenState extends State<LanSyncScreen> {
+  static const int _maxBundleBytes = 16 * 1024 * 1024;
+
   final LanSyncDiscovery _discovery = LanSyncDiscovery();
   bool _loading = false;
 
@@ -28,7 +31,7 @@ class _LanSyncScreenState extends State<LanSyncScreen> {
 
   @override
   void dispose() {
-    _discovery.stop();
+    _discovery.dispose();
     super.dispose();
   }
 
@@ -37,19 +40,31 @@ class _LanSyncScreenState extends State<LanSyncScreen> {
     setState(() => _loading = true);
     HttpClient? client;
     try {
-      client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 8)
-        ..badCertificateCallback = (_, __, ___) => true;
+      client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
       final req = await client
           .getUrl(Uri.parse(peer.configUrl))
           .timeout(const Duration(seconds: 8));
       final resp = await req.close().timeout(const Duration(seconds: 8));
-      final body = await resp.transform(utf8.decoder).join();
-      final bundle = ConfigBundle.fromJson(
-          Map<String, dynamic>.from(jsonDecode(body)));
+      if (resp.statusCode != HttpStatus.ok) {
+        throw HttpException('HTTP ${resp.statusCode}');
+      }
+      final out = BytesBuilder(copy: false);
+      await for (final chunk in resp.timeout(const Duration(seconds: 8))) {
+        if (out.length + chunk.length > _maxBundleBytes) {
+          throw const FormatException('LAN sync bundle too large');
+        }
+        out.add(chunk);
+      }
+      final body = utf8.decode(out.takeBytes());
+      final decoded = jsonDecode(body);
+      if (decoded is! Map) {
+        throw const FormatException('Invalid LAN sync bundle');
+      }
+      final bundle = ConfigBundle.fromJson(Map<String, dynamic>.from(decoded));
       if (!mounted) return;
-      Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => LanSyncPreviewScreen(bundle: bundle)));
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => LanSyncPreviewScreen(bundle: bundle)),
+      );
     } catch (e) {
       if (mounted) showToast('${l.syncFailed}: $e');
     } finally {
@@ -61,6 +76,7 @@ class _LanSyncScreenState extends State<LanSyncScreen> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
+    final primaryColor = Theme.of(context).primaryColor;
     return Scaffold(
       backgroundColor: const Color.fromARGB(255, 18, 18, 18),
       appBar: AppBar(
@@ -78,12 +94,15 @@ class _LanSyncScreenState extends State<LanSyncScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const SizedBox(
-                      width: 28,
-                      height: 28,
-                      child: CircularProgressIndicator(strokeWidth: 2.4)),
+                    width: 28,
+                    height: 28,
+                    child: CircularProgressIndicator(strokeWidth: 2.4),
+                  ),
                   const SizedBox(height: 16),
-                  Text(l.lanSyncSearching,
-                      style: const TextStyle(color: Colors.white54)),
+                  Text(
+                    l.lanSyncSearching,
+                    style: const TextStyle(color: Colors.white54),
+                  ),
                 ],
               ),
             );
@@ -95,14 +114,21 @@ class _LanSyncScreenState extends State<LanSyncScreen> {
                 itemBuilder: (_, i) {
                   final p = peers[i];
                   return XBaseButton(
+                    autofocus: i == 0,
                     onPressed: _loading ? null : () => _pull(p),
                     child: (focused) => ListTile(
-                      leading:
-                          const Icon(Icons.devices, color: Colors.white),
-                      title: Text(p.name,
-                          style: const TextStyle(color: Colors.white)),
-                      subtitle: Text('${p.host}:${p.port}',
-                          style: const TextStyle(color: Colors.white54)),
+                      tileColor: focused
+                          ? primaryColor.withOpacity(0.55)
+                          : Colors.transparent,
+                      leading: const Icon(Icons.devices, color: Colors.white),
+                      title: Text(
+                        p.name,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                      subtitle: Text(
+                        '${p.host}:${p.port}',
+                        style: const TextStyle(color: Colors.white54),
+                      ),
                     ),
                   );
                 },

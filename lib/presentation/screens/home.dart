@@ -83,10 +83,12 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadVersion() async {
     try {
       final packageInfo = await PackageInfo.fromPlatform();
+      if (!mounted) return;
       setState(() {
         _version = '${packageInfo.version}+${packageInfo.buildNumber}';
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _version = 'Unknown';
       });
@@ -282,14 +284,13 @@ class _HomeScreenState extends State<HomeScreen> {
       onOptionSelected: (Map<String, dynamic> selectedOption) {
         final newValue = selectedOption['value'] as String;
         if (newValue == 'zh') {
-          localeProvider.setLocale(const Locale('zh', ''));
+          localeProvider.setLocale(const Locale('zh'));
         } else {
-          localeProvider.setLocale(const Locale('en', ''));
+          localeProvider.setLocale(const Locale('en'));
         }
       },
       currentId: localeProvider.locale.languageCode,
       title: AppLocalizations.of(context)!.selectLanguage,
-      cancelButtonText: AppLocalizations.of(context)!.cancel,
     );
   }
 
@@ -405,11 +406,14 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
           automaticallyImplyLeading: false, // 确保不会添加默认的返回按钮
-          title: Consumer<MediaProvider>(
-            builder: (context, mediaProvider, _) {
-              if (mediaProvider.isTesting) {
+          title: Selector<MediaProvider, (bool, String)>(
+            selector: (_, mp) =>
+                (mp.isTesting, mp.isTesting ? mp.testProgressText : ''),
+            builder: (context, state, _) {
+              final (testing, progressText) = state;
+              if (testing) {
                 return Text(
-                  '${localizations.testing}: ${mediaProvider.testProgressText}',
+                  '${localizations.testing}: $progressText',
                   style: const TextStyle(color: Colors.white, fontSize: 14),
                 );
               }
@@ -420,12 +424,25 @@ class _HomeScreenState extends State<HomeScreen> {
           backgroundColor: Colors.transparent, // 使背景透明
           actions: [
             // 搜索 / 分组:独立入口(有频道时才显示;显示大小已移到侧边栏)
-            Consumer<MediaProvider>(
-              builder: (context, mp, _) {
-                if (mp.channels.isEmpty) return const SizedBox.shrink();
-                final hasGroups = mp.availableGroups.isNotEmpty;
-                final groupActive = mp.selectedGroup != null &&
-                    mp.selectedGroup!.isNotEmpty;
+            Selector<MediaProvider, (bool, bool, bool, bool, bool, bool)>(
+              selector: (_, mp) => (
+                mp.channels.isNotEmpty,
+                mp.availableGroups.isNotEmpty,
+                mp.searchQuery.isNotEmpty,
+                mp.selectedGroup != null && mp.selectedGroup!.isNotEmpty,
+                mp.hasTestResults,
+                mp.hideUnplayable,
+              ),
+              builder: (context, state, _) {
+                final (
+                  hasChannels,
+                  hasGroups,
+                  searchActive,
+                  groupActive,
+                  hasTests,
+                  hideUnplayable,
+                ) = state;
+                if (!hasChannels) return const SizedBox.shrink();
                 return Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -433,7 +450,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       context,
                       icon: Icons.search,
                       tooltip: localizations.search,
-                      active: mp.searchQuery.isNotEmpty,
+                      active: searchActive,
                       onPressed: () => _showSearchDialog(context),
                     ),
                     if (hasGroups)
@@ -445,22 +462,26 @@ class _HomeScreenState extends State<HomeScreen> {
                         onPressed: () => _showGroupDialog(context),
                       ),
                     // 测速后才出现:隐藏无法播放的频道(可恢复)
-                    if (mp.hasTestResults)
+                    if (hasTests)
                       _filterIcon(
                         context,
                         icon: Icons.playlist_remove,
                         tooltip: localizations.hideUnplayable,
-                        active: mp.hideUnplayable,
+                        active: hideUnplayable,
                         onPressed: () =>
-                            mp.setHideUnplayable(!mp.hideUnplayable),
+                            context.read<MediaProvider>().setHideUnplayable(
+                              !hideUnplayable,
+                            ),
                       ),
                   ],
                 );
               },
             ),
-            Consumer<MediaProvider>(
-              builder: (context, mediaProvider, _) {
-                if (mediaProvider.isTesting) {
+            Selector<MediaProvider, bool>(
+              selector: (_, mp) => mp.isTesting,
+              builder: (context, testing, _) {
+                final mediaProvider = context.read<MediaProvider>();
+                if (testing) {
                   // 测试中显示取消按钮
                   return XIconButton(
                     icon: Icons.cancel,
@@ -642,7 +663,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     );
                   },
                 ),
-                _drawerSectionHeader('源与节目单'),
+                _drawerSectionHeader(localizations.drawerSecSources),
                 Consumer<MediaProvider>(
                   builder: (BuildContext context2, mediaProvider, _) {
                     final playlist = [
@@ -694,7 +715,6 @@ class _HomeScreenState extends State<HomeScreen> {
                           },
                           currentId: mediaProvider.currentPlaylistId.toString(),
                           title: localizations.selectPlaylist,
-                          cancelButtonText: localizations.cancel,
                         );
                       },
                     );
@@ -702,6 +722,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 XBaseButton(
                   onPressed: () {
+                    Navigator.of(context).pop();
                     Navigator.push(
                       context,
                       MaterialPageRoute(
@@ -831,7 +852,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
-                _drawerSectionHeader('播放'),
+                _drawerSectionHeader(localizations.drawerSecPlayback),
                 // 渲染模式开关:SurfaceView(platformView)/ 纹理。仅非 Android 显示 ——
                 // Android 的清晰度走「播放引擎=原生」(见下),且全局透明下 platformView 会卡;
                 // iOS/macOS(avfoundation 支持 platformView)保留此选项。
@@ -928,7 +949,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       );
                     },
                   ),
-                _drawerSectionHeader('界面'),
+                _drawerSectionHeader(localizations.drawerSecInterface),
                 XBaseButton(
                   child: animeContainer(
                     ListTile(
@@ -1023,7 +1044,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     }
                   },
                 ),
-                _drawerSectionHeader('诊断与系统'),
+                _drawerSectionHeader(localizations.drawerSecSystem),
                 XBaseButton(
                   child: animeContainer(
                     ListTile(
@@ -1078,27 +1099,27 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
-                _drawerSectionHeader('关于'),
+                _drawerSectionHeader(localizations.drawerSecAbout),
                 XBaseButton(
                   child: animeContainer(
                     ListTile(
                       leading: const FaIcon(FontAwesomeIcons.github,
                           color: Colors.white),
-                      title: Text(
+                      title: const Text(
                         'Github',
-                        style: const TextStyle(color: Colors.white),
+                        style: TextStyle(color: Colors.white),
                       ),
                     ),
                   ),
                   onPressed: () async {
                     const url = 'https://github.com/TNT-Likely/xplayer';
-                    // TV 无浏览器,launch 无效 → 弹窗显示地址供手机/电脑访问;其余打开浏览器。
+                    // TV 无浏览器,launchUrl 无效 → 弹窗显示地址供手机/电脑访问;其余打开浏览器。
                     final isTV =
                         Provider.of<GlobalProvider>(context, listen: false).isTV;
                     if (isTV) {
-                      showDialog(
+                      showDialog<void>(
                         context: context,
-                        builder: (_) => AlertDialog(
+                        builder: (dialogContext) => AlertDialog(
                           backgroundColor: AppTokens.surfacePanel,
                           title: const Text('Github',
                               style: TextStyle(color: AppTokens.textPrimary)),
@@ -1138,13 +1159,18 @@ class _HomeScreenState extends State<HomeScreen> {
                           actions: [
                             XTextButton(
                               text: localizations.cancel,
-                              onPressed: () => Navigator.of(context).pop(),
+                              autofocus: true,
+                              onPressed: () =>
+                                  Navigator.of(dialogContext).pop(),
                             ),
                           ],
                         ),
                       );
                     } else {
-                      await launch(url);
+                      await launchUrl(
+                        Uri.parse(url),
+                        mode: LaunchMode.externalApplication,
+                      );
                     }
                   },
                 ),
@@ -1237,23 +1263,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       Expanded(
                         child: ChannelListWidget(
                           channels: filtered,
-                          favoriteChannels: mediaProvider.favoriteChannels,
                           sizeLevel: mediaProvider.gridSizeLevel,
-                          onChannelUpdated: () async {
-                            try {
-                              final mp = Provider.of<MediaProvider>(
-                                context,
-                                listen: false,
-                              );
-                              await mp.refreshChannels();
-                              showToast(
-                                  localizations.channelsUpdatedSuccessfully);
-                            } catch (e, s) {
-                              Logger.error('刷新频道失败: $e', e, s);
-                              showToast(localizations
-                                  .channelsUpdateFailed(e.toString()));
-                            }
-                          },
                         ),
                       ),
                     ],

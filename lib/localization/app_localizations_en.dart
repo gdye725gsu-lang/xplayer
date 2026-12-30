@@ -971,6 +971,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get drawerSecSync => 'Sync & Devices';
 
   @override
+  String get drawerSecSources => 'Sources & Guide';
+
+  @override
+  String get drawerSecPlayback => 'Playback';
+
+  @override
+  String get drawerSecInterface => 'Appearance';
+
+  @override
+  String get drawerSecSystem => 'Diagnostics & System';
+
+  @override
+  String get drawerSecAbout => 'About';
+
+  @override
   String get icloudSync => 'Cloud Snapshots';
 
   @override

@@ -1,36 +1,36 @@
 import 'package:flutter/material.dart';
+import 'package:xplayer/localization/app_localizations.dart';
 import 'package:xplayer/presentation/widgets/playlist_dialog.dart';
 import 'package:xplayer/shared/components/x_icon_button.dart';
 import 'package:xplayer/utils/dialog.dart';
 import 'package:xplayer/utils/toast.dart';
+
 import '../../data/models/playlist_model.dart';
-import 'package:xplayer/localization/app_localizations.dart';
 
 class PlaylistListWidget extends StatelessWidget {
   final List<Playlist> playlists;
-  final Function(int) onDelete;
-  final Function(Playlist) onUpdate;
-  final Function(int, String) onRefresh;
-  final Function() onLoadAll;
+  final ValueChanged<int> onDelete;
+  final void Function(int id, String url) onRefresh;
+  final VoidCallback onLoadAll;
 
   const PlaylistListWidget({
     super.key,
     required this.playlists,
     required this.onDelete,
-    required this.onUpdate,
     required this.onRefresh,
     required this.onLoadAll,
   });
 
   void _showEditDialog(BuildContext context, Playlist playlist) {
-    showDialog(
+    final updateSuccessMsg = AppLocalizations.of(context)!.updateSuccess;
+    showDialog<void>(
       context: context,
-      builder: (BuildContext context) {
+      builder: (_) {
         return PlaylistDialog(
           isNew: false,
           initialPlaylist: playlist,
-          onSuccess: (Playlist playlist) {
-            showToast(AppLocalizations.of(context)!.updateSuccess);
+          onSuccess: (Playlist updated) {
+            showToast(updateSuccessMsg);
             onLoadAll();
           },
         );
@@ -44,12 +44,17 @@ class PlaylistListWidget extends StatelessWidget {
       itemCount: playlists.length,
       itemBuilder: (context, index) {
         final playlist = playlists[index];
+        final playlistId = playlist.id;
         return ListTile(
           style: ListTileStyle.drawer,
-          title: Text('${playlist.id}: ${playlist.name}',
-              style: const TextStyle(color: Colors.white)),
-          subtitle: Text(playlist.url,
-              style: TextStyle(color: Colors.white.withOpacity(0.7))),
+          title: Text(
+            '${playlistId ?? '-'}: ${playlist.name}',
+            style: const TextStyle(color: Colors.white),
+          ),
+          subtitle: Text(
+            playlist.url,
+            style: TextStyle(color: Colors.white.withOpacity(0.7)),
+          ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -57,18 +62,22 @@ class PlaylistListWidget extends StatelessWidget {
                 icon: Icons.edit,
                 onPressed: () => _showEditDialog(context, playlist),
               ),
-              const SizedBox(width: 8),
-              XIconButton(
-                onPressed: () => onRefresh(playlist.id!, playlist.url),
-                icon: Icons.refresh,
-              ),
-              const SizedBox(width: 8),
-              XIconButton(
-                icon: Icons.delete,
-                type: XIconButtonType.danger,
-                onPressed: () => DialogUtils.showConfirmDialog(
-                    context, () => onDelete(playlist.id!)),
-              ),
+              if (playlistId != null) ...[
+                const SizedBox(width: 8),
+                XIconButton(
+                  onPressed: () => onRefresh(playlistId, playlist.url),
+                  icon: Icons.refresh,
+                ),
+                const SizedBox(width: 8),
+                XIconButton(
+                  icon: Icons.delete,
+                  type: XIconButtonType.danger,
+                  onPressed: () => DialogUtils.showConfirmDialog(
+                    context,
+                    () => onDelete(playlistId),
+                  ),
+                ),
+              ],
             ],
           ),
         );

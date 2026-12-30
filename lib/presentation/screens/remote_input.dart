@@ -1,9 +1,11 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:xplayer/localization/app_localizations.dart';
 import 'package:xplayer/presentation/screens/pro_membership.dart';
 import 'package:xplayer/presentation/widgets/bg_wrapper.dart';
+import 'package:xplayer/services/remote/remote_protocol.dart';
 import 'package:xplayer/shared/components/x_text_button.dart';
 import 'package:xplayer_storekit/xplayer_storekit.dart';
 
@@ -20,13 +22,22 @@ class _RemoteInputScreenState extends State<RemoteInputScreen> {
   final TextEditingController _controller = TextEditingController();
   VoidCallback? _controllerListener;
   Timer? _debounce;
+  RemoteProvider? _remoteProvider;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<RemoteProvider>().startDiscovery();
+      if (!mounted) return;
+      _remoteProvider = context.read<RemoteProvider>();
+      _remoteProvider!.startDiscovery();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _remoteProvider ??= context.read<RemoteProvider>();
   }
 
   @override
@@ -36,6 +47,7 @@ class _RemoteInputScreenState extends State<RemoteInputScreen> {
       _controller.removeListener(_controllerListener!);
     }
     _controller.dispose();
+    _remoteProvider?.stopDiscovery();
     super.dispose();
   }
 
@@ -71,15 +83,18 @@ class _RemoteInputScreenState extends State<RemoteInputScreen> {
                 children: [
                   Consumer<RemoteProvider>(
                     builder: (context, rp, _) {
+                      final selected = rp.devices
+                          .where((d) => d == rp.current)
+                          .firstOrNull;
                       return Row(
                         children: [
                           Expanded(
-                            child: DropdownButtonFormField(
-                              key: ValueKey(rp.current),
-                              initialValue: rp.current,
+                            child: DropdownButtonFormField<RemoteDeviceInfo>(
+                              key: ValueKey(selected?.id),
+                              initialValue: selected,
                               items: rp.devices
                                   .map(
-                                    (d) => DropdownMenuItem(
+                                    (d) => DropdownMenuItem<RemoteDeviceInfo>(
                                       value: d,
                                       child: Text(
                                         '${d.name} (${d.host})',
@@ -200,7 +215,7 @@ class _RemoteInputScreenState extends State<RemoteInputScreen> {
                             ),
                           ],
                           const SizedBox(width: 12),
-                          if (rp.isConnected)
+                          if (rp.isConnected && rp.current != null)
                             Expanded(
                               child: Text(
                                 l10n.connectedTo(

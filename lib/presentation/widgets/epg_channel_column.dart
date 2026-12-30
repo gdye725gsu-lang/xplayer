@@ -18,12 +18,15 @@ class EpgChannelColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final logoCacheWidth =
+        (36 * MediaQuery.devicePixelRatioOf(context)).round().clamp(36, 144);
     return SizedBox(
       width: metrics.channelColWidth,
       child: ListView.builder(
         controller: controller,
         physics: const NeverScrollableScrollPhysics(),
         padding: EdgeInsets.zero,
+        itemExtent: metrics.rowHeight,
         itemCount: channels.length,
         itemBuilder: (context, i) {
           final c = channels[i];
@@ -44,14 +47,19 @@ class EpgChannelColumn extends StatelessWidget {
                   child: (c.logo != null && c.logo!.isNotEmpty)
                       ? CachedNetworkImage(
                           imageUrl: c.logo!,
+                          memCacheWidth: logoCacheWidth,
                           fit: BoxFit.contain,
                           errorWidget: (_, __, ___) => const Icon(
-                              Icons.live_tv,
-                              color: Colors.white54,
-                              size: 22),
+                            Icons.live_tv,
+                            color: Colors.white54,
+                            size: 22,
+                          ),
                         )
-                      : const Icon(Icons.live_tv,
-                          color: Colors.white54, size: 22),
+                      : const Icon(
+                          Icons.live_tv,
+                          color: Colors.white54,
+                          size: 22,
+                        ),
                 ),
                 const SizedBox(width: 6),
                 Expanded(
