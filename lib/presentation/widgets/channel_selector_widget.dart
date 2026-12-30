@@ -66,8 +66,10 @@ class _ChannelSelectorWidgetState extends State<ChannelSelectorWidget> {
     final idx = list.indexWhere((c) => c.id == widget.currentChannel.id);
     if (idx < 0) return;
     if (_scroll.hasClients) {
-      final target =
-          (idx * _kRowH - 120).clamp(0.0, _scroll.position.maxScrollExtent);
+      final target = (idx * _kRowH - 120).clamp(
+        0.0,
+        _scroll.position.maxScrollExtent,
+      );
       _scroll.jumpTo(target);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -117,8 +119,10 @@ class _ChannelSelectorWidgetState extends State<ChannelSelectorWidget> {
     final channels = _channelsFor(mp);
     final mediaQuery = MediaQuery.of(context);
     final wide = mediaQuery.size.width >= 720;
-    final logoCacheWidth =
-        (30 * mediaQuery.devicePixelRatio).round().clamp(30, 128);
+    final logoCacheWidth = (30 * mediaQuery.devicePixelRatio).round().clamp(
+      30,
+      128,
+    );
     final now = DateTime.now();
 
     final channelList = ListView.builder(
@@ -209,63 +213,110 @@ class _ChannelRow extends StatelessWidget {
     final theme = Theme.of(context).primaryColor;
     final cur = currentProgramme;
     final bg = selected
-        ? theme.withOpacity(0.85)
-        : (focused ? theme.withOpacity(0.5) : Colors.transparent);
-    return InkWell(
-      focusNode: focusNode,
-      onTap: onTap,
-      onFocusChange: onFocusChange,
-      child: Container(
-        color: bg,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 30,
-              height: 30,
-              child: (channel.logo != null && channel.logo!.isNotEmpty)
-                  ? CachedNetworkImage(
-                      imageUrl: channel.logo!,
-                      memCacheWidth: logoCacheWidth,
-                      fit: BoxFit.contain,
-                      errorWidget: (_, __, ___) => const Icon(
-                        Icons.live_tv,
+        ? theme.withValues(alpha: 0.24)
+        : (focused ? Colors.white.withValues(alpha: 0.12) : Colors.transparent);
+    final borderColor = selected
+        ? theme.withValues(alpha: 0.65)
+        : (focused ? Colors.white.withValues(alpha: 0.22) : Colors.transparent);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      child: InkWell(
+        focusNode: focusNode,
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        onFocusChange: onFocusChange,
+        child: Container(
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: borderColor),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.center,
+                child: (channel.logo != null && channel.logo!.isNotEmpty)
+                    ? CachedNetworkImage(
+                        imageUrl: channel.logo!,
+                        memCacheWidth: logoCacheWidth,
+                        fit: BoxFit.contain,
+                        errorWidget: (_, __, ___) => const Icon(
+                          Icons.live_tv_rounded,
+                          color: Colors.white54,
+                          size: 18,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.live_tv_rounded,
                         color: Colors.white54,
                         size: 18,
                       ),
-                    )
-                  : const Icon(Icons.live_tv, color: Colors.white54, size: 18),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    channel.name.isNotEmpty ? channel.name : channel.id,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 14),
-                  ),
-                  if (cur != null)
-                    Text(
-                      AppLocalizations.of(context)!.nowPlaying(cur.title),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          const TextStyle(color: Colors.white60, fontSize: 11),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (selected) ...[
+                          Icon(
+                            Icons.graphic_eq_rounded,
+                            size: 15,
+                            color: theme,
+                          ),
+                          const SizedBox(width: 5),
+                        ],
+                        Expanded(
+                          child: Text(
+                            channel.name.isNotEmpty ? channel.name : channel.id,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                ],
+                    if (cur != null)
+                      Text(
+                        AppLocalizations.of(context)!.nowPlaying(cur.title),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 11,
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            if (onInfoTap != null)
-              IconButton(
-                icon: const Icon(Icons.chevron_right, color: Colors.white54),
-                onPressed: onInfoTap,
-              ),
-          ],
+              if (onInfoTap != null)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(
+                    Icons.chevron_right_rounded,
+                    color: Colors.white54,
+                  ),
+                  onPressed: onInfoTap,
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -375,8 +426,8 @@ class _GroupChips extends StatelessWidget {
                 color: focused
                     ? theme.withOpacity(0.95)
                     : (sel
-                        ? theme.withOpacity(0.85)
-                        : Colors.white.withOpacity(0.12)),
+                          ? theme.withOpacity(0.85)
+                          : Colors.white.withOpacity(0.12)),
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Text(

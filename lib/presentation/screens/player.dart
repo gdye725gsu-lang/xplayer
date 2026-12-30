@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -27,7 +28,9 @@ import 'package:xplayer/services/player/stall_detector.dart';
 import 'package:xplayer/services/player/video_player_backend.dart';
 import 'package:xplayer/services/player/x_player_backend.dart';
 import 'package:xplayer/services/sleep_timer.dart';
+import 'package:xplayer/shared/components/x_icon_button.dart';
 import 'package:xplayer/shared/components/x_text_button.dart';
+import 'package:xplayer/shared/theme/app_tokens.dart';
 import 'package:xplayer/utils/hls_probe.dart';
 import 'package:xplayer/utils/logger_util.dart';
 import 'package:xplayer/utils/player_settings.dart';
@@ -70,16 +73,18 @@ class _PlayerScreenState extends State<PlayerScreen>
   Timer? _bufShowTimer; // 缓冲遮罩“显示防抖”:缓冲持续 ≥1s 才显示,过滤边缘带宽的高频微卡闪烁
   Timer? _bufHideTimer; // 缓冲遮罩“隐藏防抖”:恢复后 ~0.8s 才撤,避免刚恢复又卡的 show/hide 抖动
   // 静默卡死看门狗:状态“在播”但位置 6s 纹丝不动(READY 卡死,不缓冲不报错)→ 重连。
-  final StallDetector _stallDetector =
-      StallDetector(threshold: const Duration(seconds: 6));
+  final StallDetector _stallDetector = StallDetector(
+    threshold: const Duration(seconds: 6),
+  );
   // 帧推进看门狗:位置在走(音频时钟活着)但画面帧 15s 不推进 = 视频管线死。仅对有视频轨的流生效。
-  final StallDetector _frameStallDetector =
-      StallDetector(threshold: const Duration(seconds: 15));
+  final StallDetector _frameStallDetector = StallDetector(
+    threshold: const Duration(seconds: 15),
+  );
   Timer? _stallCheckTimer; // 每 2s 采样一次位置/帧推进
   bool get _posIsProgress => positionIsProgressSignal(
-        isAndroid: Platform.isAndroid,
-        isCompatibilityBackend: _hasBackend && _backend is MediaKitBackend,
-      );
+    isAndroid: Platform.isAndroid,
+    isCompatibilityBackend: _hasBackend && _backend is MediaKitBackend,
+  );
   int _stallRetryTimes = 0;
   // 用户暂停意图:看门狗只信它,不信 ExoPlayer 的 isPlaying/isBuffering 标志
   bool _pauseIntended = false;
@@ -133,25 +138,25 @@ class _PlayerScreenState extends State<PlayerScreen>
   PlaybackPlatform get _playbackPlatform => Platform.isAndroid
       ? PlaybackPlatform.android
       : Platform.isIOS
-          ? PlaybackPlatform.ios
-          : Platform.isMacOS
-              ? PlaybackPlatform.macos
-              : Platform.isWindows
-                  ? PlaybackPlatform.windows
-                  : PlaybackPlatform.linux;
+      ? PlaybackPlatform.ios
+      : Platform.isMacOS
+      ? PlaybackPlatform.macos
+      : Platform.isWindows
+      ? PlaybackPlatform.windows
+      : PlaybackPlatform.linux;
 
   PlaybackPlan _newPlaybackPlan() => PlaybackPlan(
-        platform: _playbackPlatform,
-        source: _playSource,
-        nativeEnabled: useNativeEngine.value,
-      );
+    platform: _playbackPlatform,
+    source: _playSource,
+    nativeEnabled: useNativeEngine.value,
+  );
 
   /// 当前流是否有多档画质可选
   bool get _hasQualityOptions =>
       (_hlsProbe?.isMaster ?? false) && (_hlsProbe!.variants.length > 1);
 
   (int currentIndex, Programme? currentProgramme, Programme? nextProgramme)
-      get programmeInfo {
+  get programmeInfo {
     final mediaProvider = Provider.of<MediaProvider>(context, listen: false);
     return mediaProvider.currentAndNextProgramme(_channel.id);
   }
@@ -193,10 +198,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       final kind = _backend is NativePlayerBackend
           ? PlayerBackendKind.native
           : _backend is MediaKitBackend
-              ? ((_backend as MediaKitBackend).softwareDecoding
-                  ? PlayerBackendKind.mediaKitSoftware
-                  : PlayerBackendKind.mediaKit)
-              : PlayerBackendKind.videoPlayer;
+          ? ((_backend as MediaKitBackend).softwareDecoding
+                ? PlayerBackendKind.mediaKitSoftware
+                : PlayerBackendKind.mediaKit)
+          : PlayerBackendKind.videoPlayer;
       while (_playbackPlan!.current != kind && _playbackPlan!.advance()) {}
       _hasBackend = true;
       _backend.notifier.addListener(_listenToVideoController);
@@ -205,15 +210,15 @@ class _PlayerScreenState extends State<PlayerScreen>
       _pauseIntended = false;
       _backend.play();
       _updateWakelock(true);
-      WidgetsBinding.instance
-          .addPostFrameCallback((_) => _setSurfaceFullscreen());
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _setSurfaceFullscreen(),
+      );
     } else {
       // 已有小窗但要播放别的频道 → 先关掉旧小窗(否则与新后端争抢同一原生引擎 → 黑屏)
       if (mini.hasMini) _pendingRelease = mini.close();
       _initializePlayer();
     }
-    _stallCheckTimer =
-        Timer.periodic(const Duration(seconds: 2), _onStallTick);
+    _stallCheckTimer = Timer.periodic(const Duration(seconds: 2), _onStallTick);
     _focusNode.requestFocus();
 
     if (Platform.isAndroid) {
@@ -232,8 +237,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     useSurfaceView.addListener(_onRenderModeChanged);
     useNativeEngine.addListener(_onRenderModeChanged);
 
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _maybeShowOperationHint());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _maybeShowOperationHint(),
+    );
   }
 
   Future<void> _maybeShowOperationHint() async {
@@ -391,8 +397,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     try {
       final backend = _backend = _createBackend();
       _hasBackend = true;
-      Provider.of<MiniPlayerController>(context, listen: false)
-          .attachFullscreen(_backend, _channel, widget.favoriteChannels);
+      Provider.of<MiniPlayerController>(
+        context,
+        listen: false,
+      ).attachFullscreen(_backend, _channel, widget.favoriteChannels);
 
       _backend.notifier.addListener(_listenToVideoController);
       _backend.diagnostics?.addListener(_onBackendDiag);
@@ -402,22 +410,24 @@ class _PlayerScreenState extends State<PlayerScreen>
         'player',
         '播放内核: ${_playbackPlan!.current.name}, 格式: ${source.format.name}',
       );
+      _maybeProbeHls();
       await backend
           .initialize(_playUrl, headers: source.headers)
           .timeout(const Duration(seconds: 22));
       if (token != _loadToken || !mounted) return;
       await backend.play();
       if (token != _loadToken || !mounted) return;
-      _maybeProbeHls();
       if (backend.diagnostics == null) {
         const MethodChannel('diag/logcat')
-            .invokeMethod<Map>('probeStream', {'url': _playUrl}).then((m) {
-          if (m != null && mounted && token == _loadToken) {
-            final info = Map<String, dynamic>.from(m);
-            setState(() => _streamInfo = {...info, ..._streamInfo});
-            LogStore.instance.i('probe', '🎵 流信息: $info');
-          }
-        }).catchError((_) => null);
+            .invokeMethod<Map>('probeStream', {'url': _playUrl})
+            .then((m) {
+              if (m != null && mounted && token == _loadToken) {
+                final info = Map<String, dynamic>.from(m);
+                setState(() => _streamInfo = {...info, ..._streamInfo});
+                LogStore.instance.i('probe', '🎵 流信息: $info');
+              }
+            })
+            .catchError((_) => null);
       }
       setState(() {
         _playState = PlayState.playing;
@@ -430,9 +440,13 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (mounted) {
         Provider.of<MediaProvider>(context, listen: false).addRecent(_channel);
       }
-      _backend.getAudioTracks().then((t) {
-        if (token == _loadToken && mounted) setState(() => _audioTracks = t);
-      }).catchError((_) {});
+      _backend
+          .getAudioTracks()
+          .then((t) {
+            if (token == _loadToken && mounted)
+              setState(() => _audioTracks = t);
+          })
+          .catchError((_) {});
     } catch (e) {
       if (token != _loadToken || !mounted) return;
       Logger.warning('播放器初始化失败(将重试): ${redactPlaybackLog('$e')}');
@@ -491,19 +505,21 @@ class _PlayerScreenState extends State<PlayerScreen>
         'posSignal=$_posIsProgress',
       );
     }
-    final eligible = v.isInitialized &&
+    final eligible =
+        v.isInitialized &&
         !v.hasError &&
         !_pauseIntended &&
         (_backend is! MediaKitBackend || (v.isPlaying && !v.isBuffering));
     final now = DateTime.now();
-    final posStalled = _posIsProgress &&
+    final posStalled =
+        _posIsProgress &&
         _stallDetector.sample(
           eligible: eligible,
           position: v.position,
           now: now,
         );
-    final frames =
-        (_backend.diagnostics?.value['renderedFrames'] as num?)?.toInt();
+    final frames = (_backend.diagnostics?.value['renderedFrames'] as num?)
+        ?.toInt();
     final frameStalled = (frames != null && frames >= 0 && v.size.width > 0)
         ? _frameStallDetector.sample(
             eligible: eligible,
@@ -521,14 +537,17 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
     final kind = posStalled ? '位置停滞' : '画面帧停滞';
-    final snap = 'pos=${v.position.inSeconds}s frames=$frames '
+    final snap =
+        'pos=${v.position.inSeconds}s frames=$frames '
         'playing=${v.isPlaying} buffering=${v.isBuffering} err=${v.hasError} '
         'state=$_playState pauseIntended=$_pauseIntended';
     if (_stallRetryTimes < 3) {
       _stallRetryTimes += 1;
       Logger.error('检测到播放卡死[$kind],重连($_stallRetryTimes/3): ${_channel.name}');
-      LogStore.instance
-          .w('player', '⚠ 卡死看门狗[$kind] $snap → 重连($_stallRetryTimes/3)');
+      LogStore.instance.w(
+        'player',
+        '⚠ 卡死看门狗[$kind] $snap → 重连($_stallRetryTimes/3)',
+      );
       if (_stallRetryTimes >= 2) _playbackPlan?.advance();
       _initializePlayer(fresh: false);
     } else if (_playbackPlan?.advance() ?? false) {
@@ -703,19 +722,15 @@ class _PlayerScreenState extends State<PlayerScreen>
       _closeControlsIfOpen();
     }
 
-    PlayerDialogs.showChannelSelectWidget(
-      context,
-      selectedChannel,
-      (channel) {
-        _channels = mediaProvider.channels;
-        final index = _findChannelIndex(_channels, channel);
-        if (index >= 0) {
-          _switchToChannelAt(index);
-        } else {
-          _switchToChannelDirect(channel);
-        }
-      },
-    );
+    PlayerDialogs.showChannelSelectWidget(context, selectedChannel, (channel) {
+      _channels = mediaProvider.channels;
+      final index = _findChannelIndex(_channels, channel);
+      if (index >= 0) {
+        _switchToChannelAt(index);
+      } else {
+        _switchToChannelDirect(channel);
+      }
+    });
   }
 
   void _showSourceSwitcher(BuildContext context) {
@@ -723,8 +738,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       _closeControlsIfOpen();
     }
 
-    PlayerDialogs.showSourceSwitcher(context, _channel, _sourceLink,
-        (link) async {
+    PlayerDialogs.showSourceSwitcher(context, _channel, _sourceLink, (
+      link,
+    ) async {
       setState(() {
         _sourceLink = link;
         _qualityOverrideUrl = null;
@@ -732,8 +748,10 @@ class _PlayerScreenState extends State<PlayerScreen>
         _hlsProbedLink = null;
         _audioTracks = [];
       });
-      Provider.of<MediaProvider>(context, listen: false)
-          .setPreferredSource(_channel.id, link);
+      Provider.of<MediaProvider>(
+        context,
+        listen: false,
+      ).setPreferredSource(_channel.id, link);
       unawaited(_initializePlayer());
     });
   }
@@ -750,79 +768,88 @@ class _PlayerScreenState extends State<PlayerScreen>
       barrierDismissible: true,
       barrierLabel: 'Control Panel',
       barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 200),
-      pageBuilder: (BuildContext buildContext, Animation<double> animation,
-          Animation<double> secondaryAnimation) {
-        _controlsDialogContext = buildContext;
-        final mediaProvider =
-            Provider.of<MediaProvider>(context, listen: false);
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder:
+          (
+            BuildContext buildContext,
+            Animation<double> animation,
+            Animation<double> secondaryAnimation,
+          ) {
+            _controlsDialogContext = buildContext;
+            final mediaProvider = Provider.of<MediaProvider>(
+              context,
+              listen: false,
+            );
 
-        return FadeTransition(
-          opacity: animation,
-          child: SlideTransition(
-            position: Tween(begin: const Offset(0, 1), end: const Offset(0, 0))
-                .animate(
-              CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
-            ),
-            child: PlayerActionsWidget(
-              onFavorite: () async {
-                if (await mediaProvider.isFavorite(_channel)) {
-                  await mediaProvider.removeFavorite(_channel);
-                  if (mounted) {
-                    showToast(
-                      AppLocalizations.of(context)!.removedFromFavorites,
-                    );
+            return FadeTransition(
+              opacity: CurvedAnimation(
+                parent: animation,
+                curve: Curves.easeOutCubic,
+              ),
+              child: PlayerActionsWidget(
+                onBack: () {
+                  _closeControlsIfOpen();
+                  _handleBack();
+                },
+                onDismiss: _closeControlsIfOpen,
+                onFavorite: () async {
+                  if (await mediaProvider.isFavorite(_channel)) {
+                    await mediaProvider.removeFavorite(_channel);
+                    if (mounted) {
+                      showToast(
+                        AppLocalizations.of(context)!.removedFromFavorites,
+                      );
+                    }
+                  } else {
+                    await mediaProvider.addFavorite(_channel);
+                    if (mounted) {
+                      showToast(AppLocalizations.of(context)!.addedToFavorites);
+                    }
                   }
-                } else {
-                  await mediaProvider.addFavorite(_channel);
-                  if (mounted) {
-                    showToast(AppLocalizations.of(context)!.addedToFavorites);
-                  }
-                }
-              },
-              onFocusChange: () {
-                _startAutoCloseTimer();
-              },
-              onPlayPause: (wasPlaying) {
-                _pauseIntended = wasPlaying;
-                setState(() {
-                  _playState =
-                      wasPlaying ? PlayState.paused : PlayState.playing;
-                });
-              },
-              backend: _backend,
-              favoriteChannels: mediaProvider.favoriteChannels,
-              channel: _channel,
-              sourceLink: _sourceLink,
-              onRetryInit: () {
-                _initializePlayer();
-              },
-              showChannelSelect: () {
-                _showChannelSelectWidget(context);
-              },
-              showSourceSwitch: () {
-                _showSourceSwitcher(context);
-              },
-              hasQualityOptions: _hasQualityOptions,
-              showQualitySelect: () {
-                _showQualitySwitcher(context);
-              },
-              showSleepTimer: () {
-                _showSleepTimer(context);
-              },
-              hasAudioTracks: _audioTracks.length > 1,
-              showAudioTrackSelect: () {
-                _showAudioTrackSwitcher(context);
-              },
-              onToggleDiag: () {
-                _closeControlsIfOpen();
-                _showStreamInfoSheet(context);
-              },
-              onCast: _isTv ? null : () => _showCastSheet(context),
-            ),
-          ),
-        );
-      },
+                },
+                onFocusChange: () {
+                  _startAutoCloseTimer();
+                },
+                onPlayPause: (wasPlaying) {
+                  _pauseIntended = wasPlaying;
+                  setState(() {
+                    _playState = wasPlaying
+                        ? PlayState.paused
+                        : PlayState.playing;
+                  });
+                },
+                backend: _backend,
+                favoriteChannels: mediaProvider.favoriteChannels,
+                channel: _channel,
+                sourceLink: _sourceLink,
+                onRetryInit: () {
+                  _initializePlayer();
+                },
+                showChannelSelect: () {
+                  _showChannelSelectWidget(context);
+                },
+                showSourceSwitch: () {
+                  _showSourceSwitcher(context);
+                },
+                hasQualityOptions: _hasQualityOptions,
+                showQualitySelect: () {
+                  _showQualitySwitcher(context);
+                },
+                showSleepTimer: () {
+                  _showSleepTimer(context);
+                },
+                hasAudioTracks: _audioTracks.length > 1,
+                showAudioTrackSelect: () {
+                  _showAudioTrackSwitcher(context);
+                },
+                onToggleDiag: () {
+                  _closeControlsIfOpen();
+                  _showStreamInfoSheet(context);
+                },
+                onCast: _isTv ? null : () => _showCastSheet(context),
+              ),
+            );
+          },
     ).then((_) {
       cancelAutoCloseTimer();
       FocusManager.instance.removeListener(_resetAutoCloseOnFocus);
@@ -916,8 +943,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     setState(() {});
     _numberTimer?.cancel();
-    _numberTimer =
-        Timer(const Duration(milliseconds: 1800), _commitChannelNumber);
+    _numberTimer = Timer(
+      const Duration(milliseconds: 1800),
+      _commitChannelNumber,
+    );
   }
 
   void _commitChannelNumber() {
@@ -1010,20 +1039,22 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     _hlsProbing = true;
     final link = _sourceLink;
-    probeHlsVariants(link, headers: _playSource.headers).then((r) {
-      _hlsProbing = false;
-      if (!mounted) return;
-      if (link != _sourceLink) {
-        _maybeProbeHls();
-        return;
-      }
-      _hlsProbe = r;
-      _hlsProbedLink = link;
-      if (setLocal != null) setLocal(() {});
-      setState(() {});
-    }).catchError((_) {
-      _hlsProbing = false;
-    });
+    probeHlsVariants(link, headers: _playSource.headers)
+        .then((r) {
+          _hlsProbing = false;
+          if (!mounted) return;
+          if (link != _sourceLink) {
+            _maybeProbeHls();
+            return;
+          }
+          _hlsProbe = r;
+          _hlsProbedLink = link;
+          if (setLocal != null) setLocal(() {});
+          setState(() {});
+        })
+        .catchError((_) {
+          _hlsProbing = false;
+        });
   }
 
   void _showQualitySwitcher(BuildContext context) {
@@ -1031,17 +1062,14 @@ class _PlayerScreenState extends State<PlayerScreen>
       _closeControlsIfOpen();
     }
     final variants = _hlsProbe?.variants ?? const [];
-    PlayerDialogs.showQualitySwitcher(
-      context,
-      variants,
-      _qualityOverrideUrl,
-      (variantUrl) async {
-        setState(() {
-          _qualityOverrideUrl = variantUrl;
-        });
-        unawaited(_initializePlayer());
-      },
-    );
+    PlayerDialogs.showQualitySwitcher(context, variants, _qualityOverrideUrl, (
+      variantUrl,
+    ) async {
+      setState(() {
+        _qualityOverrideUrl = variantUrl;
+      });
+      unawaited(_initializePlayer());
+    });
   }
 
   void _showCastSheet(BuildContext context) {
@@ -1060,8 +1088,10 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _showSleepTimer(BuildContext context) {
     if (_controlsVisible) _closeControlsIfOpen();
-    final miniController =
-        Provider.of<MiniPlayerController>(context, listen: false);
+    final miniController = Provider.of<MiniPlayerController>(
+      context,
+      listen: false,
+    );
     final sleepMsg = AppLocalizations.of(context)!.sleepStopped;
     PlayerDialogs.showSleepTimerSwitcher(context, (d) async {
       if (d == null) {
@@ -1119,12 +1149,13 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _showStreamInfoSheet(BuildContext context) {
     if (!_hasBackend) return;
-    final w = (MediaQuery.of(context).size.width * 0.34).clamp(300.0, 600.0);
+    final screenW = MediaQuery.of(context).size.width;
+    final w = (screenW * 0.34).clamp(280.0, screenW * 0.88);
     showGeneralDialog<void>(
       context: context,
       barrierLabel: 'StreamInfo',
       barrierDismissible: true,
-      barrierColor: Colors.transparent,
+      barrierColor: Colors.black26,
       transitionDuration: const Duration(milliseconds: 200),
       pageBuilder: (sheetContext, __, ___) => Align(
         alignment: Alignment.centerRight,
@@ -1135,7 +1166,12 @@ class _PlayerScreenState extends State<PlayerScreen>
           child: Container(
             width: w,
             height: MediaQuery.of(sheetContext).size.height,
-            color: const Color.fromRGBO(0, 0, 0, 0.85),
+            decoration: BoxDecoration(
+              color: const Color(0xF012151C),
+              border: Border(
+                left: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+              ),
+            ),
             child: SafeArea(
               child: StatefulBuilder(
                 builder: (ctx, setLocal) {
@@ -1157,8 +1193,10 @@ class _PlayerScreenState extends State<PlayerScreen>
         ),
       ),
       transitionBuilder: (_, anim, __, child) => SlideTransition(
-        position:
-            Tween(begin: const Offset(1, 0), end: Offset.zero).animate(anim),
+        position: Tween(
+          begin: const Offset(1, 0),
+          end: Offset.zero,
+        ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
         child: child,
       ),
     );
@@ -1192,8 +1230,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     final size = (_hasBackend && _backend.notifier.value.isInitialized)
         ? _backend.notifier.value.size
         : Size.zero;
-    final res =
-        size.width > 0 ? '${size.width.toInt()}x${size.height.toInt()}' : '—';
+    final res = size.width > 0
+        ? '${size.width.toInt()}x${size.height.toInt()}'
+        : '—';
 
     final i = {
       ..._streamInfo,
@@ -1220,37 +1259,37 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
 
     Widget row(String k, String v) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 92,
-                child: Text(
-                  k,
-                  style: const TextStyle(color: Colors.white60, fontSize: 12),
-                ),
-              ),
-              Expanded(
-                child: SelectableText(
-                  v,
-                  style: const TextStyle(color: Colors.white, fontSize: 12),
-                ),
-              ),
-            ],
-          ),
-        );
-    Widget header(String t) => Padding(
-          padding: const EdgeInsets.only(top: 8, bottom: 2),
-          child: Text(
-            t,
-            style: TextStyle(
-              color: theme,
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 92,
+            child: Text(
+              k,
+              style: const TextStyle(color: Colors.white60, fontSize: 12),
             ),
           ),
-        );
+          Expanded(
+            child: SelectableText(
+              v,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+    Widget header(String t) => Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 2),
+      child: Text(
+        t,
+        style: TextStyle(
+          color: theme,
+          fontSize: 13,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
 
     return Material(
       type: MaterialType.transparency,
@@ -1295,20 +1334,17 @@ class _PlayerScreenState extends State<PlayerScreen>
                   (_hasBackend && _backend is NativePlayerBackend)
                       ? 'SurfaceView (native)'
                       : (_hasBackend && _backend is MediaKitBackend)
-                          ? 'Texture (libmpv/FFmpeg)'
-                          : (surface ? 'SurfaceView (HW VPP)' : 'Texture'),
+                      ? 'Texture (libmpv/FFmpeg)'
+                      : (surface ? 'SurfaceView (HW VPP)' : 'Texture'),
                 ),
-                row(
-                  l.infoActiveDecoder,
-                  () {
-                    final d = i['videoDecoder'];
-                    if (d == null || d == '' || d == -1) return '—';
-                    final hw = i['videoHardware'];
-                    return hw == true
-                        ? '$d (硬解)'
-                        : (hw == false ? '$d (软解)' : '$d');
-                  }(),
-                ),
+                row(l.infoActiveDecoder, () {
+                  final d = i['videoDecoder'];
+                  if (d == null || d == '' || d == -1) return '—';
+                  final hw = i['videoHardware'];
+                  return hw == true
+                      ? '$d (硬解)'
+                      : (hw == false ? '$d (软解)' : '$d');
+                }()),
                 row(l.infoPlayState, _playState.name),
                 header(l.secVideo),
                 row(l.infoResolution, vRes),
@@ -1323,10 +1359,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                   (_hasBackend && _backend is MediaKitBackend)
                       ? 'libmpv/FFmpeg'
                       : i['ffmpeg'] == true
-                          ? '已启用(当前音轨软解)'
-                          : ((_hasBackend && _backend is NativePlayerBackend)
-                              ? '已启用'
-                              : '—'),
+                      ? '已启用(当前音轨软解)'
+                      : ((_hasBackend && _backend is NativePlayerBackend)
+                            ? '已启用'
+                            : '—'),
                 ),
                 header(l.secNetwork),
                 row(
@@ -1357,9 +1393,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ),
                 row(
                   l.infoHdr,
-                  i['isHdr'] == true
-                      ? '是'
-                      : (i['isHdr'] == false ? '否' : '—'),
+                  i['isHdr'] == true ? '是' : (i['isHdr'] == false ? '否' : '—'),
                 ),
                 header(l.secRecovery),
                 row(
@@ -1397,68 +1431,193 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  int get _distinctSourceCount {
+    final seen = <String>{};
+    for (final s in _channel.source) {
+      seen.add(s.link);
+    }
+    return seen.length;
+  }
+
   Widget _buildLoadingView() {
     final l = AppLocalizations.of(context)!;
     final retryAttempt = _retryTimes > 0 ? _retryTimes : _bufferingRetryTimes;
-    final status =
-        retryAttempt > 0 ? l.reloadingAttempt(retryAttempt) : l.loading;
+    final status = retryAttempt > 0
+        ? l.reloadingAttempt(retryAttempt)
+        : l.loading;
     final logo = _channel.logo;
     final title = _channel.name.isNotEmpty ? _channel.name : _channel.id;
-    final logoCacheWidth =
-        (68 * MediaQuery.of(context).devicePixelRatio).round().clamp(68, 256);
+    final curProg = programmeInfo.$2;
+    final logoCacheWidth = (68 * MediaQuery.of(context).devicePixelRatio)
+        .round()
+        .clamp(68, 256);
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 96,
-            height: 96,
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.06),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.white.withOpacity(0.10)),
-            ),
-            clipBehavior: Clip.antiAlias,
-            alignment: Alignment.center,
-            child: (logo != null && logo.isNotEmpty)
-                ? Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: CachedNetworkImage(
-                      imageUrl: logo,
-                      memCacheWidth: logoCacheWidth,
-                      fit: BoxFit.contain,
-                      errorWidget: (_, __, ___) => const Icon(
-                        Icons.live_tv,
-                        color: Colors.white54,
-                        size: 40,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 340),
+        margin: const EdgeInsets.symmetric(horizontal: 24),
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 26),
+        decoration: BoxDecoration(
+          color: const Color(0xCC12151C),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 84,
+              height: 84,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              alignment: Alignment.center,
+              child: (logo != null && logo.isNotEmpty)
+                  ? Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: CachedNetworkImage(
+                        imageUrl: logo,
+                        memCacheWidth: logoCacheWidth,
+                        fit: BoxFit.contain,
+                        errorWidget: (_, __, ___) => Icon(
+                          Icons.live_tv_rounded,
+                          color: AppTokens.brand,
+                          size: 36,
+                        ),
                       ),
+                    )
+                  : Icon(
+                      Icons.live_tv_rounded,
+                      color: AppTokens.brand,
+                      size: 36,
                     ),
-                  )
-                : const Icon(Icons.live_tv, color: Colors.white54, size: 40),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
             ),
-          ),
-          const SizedBox(height: 22),
-          const SizedBox(
-            width: 26,
-            height: 26,
-            child: CircularProgressIndicator(strokeWidth: 2.4),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            status,
-            style: const TextStyle(color: Colors.white70, fontSize: 13),
-          ),
-        ],
+            const SizedBox(height: 16),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (curProg != null && curProg.title.trim().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                curProg.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white60, fontSize: 13),
+              ),
+            ],
+            const SizedBox(height: 20),
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.4,
+                color: AppTokens.brand,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              status,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFailedView(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final title = _channel.name.isNotEmpty ? _channel.name : _channel.id;
+    final multiSource = _distinctSourceCount > 1;
+    return Center(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 420),
+        margin: const EdgeInsets.symmetric(horizontal: 24),
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 28),
+        decoration: BoxDecoration(
+          color: const Color(0xEB12151C),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x80000000),
+              blurRadius: 24,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: AppTokens.error.withValues(alpha: 0.14),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: AppTokens.error.withValues(alpha: 0.35),
+                ),
+              ),
+              alignment: Alignment.center,
+              child: const Icon(
+                Icons.wifi_off_rounded,
+                color: Colors.redAccent,
+                size: 32,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              l.loadingFailed,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70, fontSize: 14),
+            ),
+            const SizedBox(height: 22),
+            Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              alignment: WrapAlignment.center,
+              children: [
+                XTextButton(
+                  text: l.retry,
+                  autofocus: true,
+                  type: XTextButtonType.primary,
+                  onPressed: _initializePlayer,
+                ),
+                if (multiSource)
+                  XTextButton(
+                    text: l.sourceSwitch,
+                    onPressed: () => _showSourceSwitcher(context),
+                  ),
+                XTextButton(text: l.back, onPressed: _handleBack),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1492,8 +1651,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (miniPlayerOnExit.value && _hasBackend && v.isPlaying && !v.hasError) {
       _handedOff = true;
       _setSurfaceMini();
-      final favs =
-          Provider.of<MediaProvider>(context, listen: false).favoriteChannels;
+      final favs = Provider.of<MediaProvider>(
+        context,
+        listen: false,
+      ).favoriteChannels;
       mini.enterMini(_backend, _channel, favs);
     } else {
       mini.clearReference();
@@ -1503,9 +1664,20 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   @override
   Widget build(BuildContext context) {
-    final backendReady = _hasBackend &&
+    final backendReady =
+        _hasBackend &&
         _backend.notifier.value.isInitialized &&
         _backend.notifier.value.aspectRatio > 0;
+
+    final isTv = context.select<GlobalProvider, bool>((g) => g.isTV);
+    final isAndroidMobile =
+        defaultTargetPlatform == TargetPlatform.android && !isTv;
+    final showQuickBack =
+        !isTv &&
+        !_controlsVisible &&
+        (_playState == PlayState.loading ||
+            _playState == PlayState.retrying ||
+            !backendReady);
 
     return PopScope(
       canPop: false,
@@ -1522,9 +1694,10 @@ class _PlayerScreenState extends State<PlayerScreen>
         focusNode: _focusNode,
         onKey: _handleKeyPress,
         child: GestureDetector(
-          onVerticalDragEnd: _onVerticalDragEnd,
-          onHorizontalDragEnd:
-              Platform.isIOS ? (_) => _handleBack() : _onHorizontalDragEnd,
+          onVerticalDragEnd: isAndroidMobile ? null : _onVerticalDragEnd,
+          onHorizontalDragEnd: defaultTargetPlatform == TargetPlatform.iOS
+              ? (_) => _handleBack()
+              : _onHorizontalDragEnd,
           onTap: _toggleControlsVisibility,
           child: Scaffold(
             backgroundColor: (_hasBackend && _backend is NativePlayerBackend)
@@ -1545,42 +1718,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                     fit: StackFit.loose,
                     children: [
                       if (_playState == PlayState.failed)
-                        Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(
-                                Icons.cloud_off,
-                                color: Colors.white,
-                                size: 80,
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                AppLocalizations.of(context)!.loadingFailed,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 16,
-                                ),
-                              ),
-                              const SizedBox(height: 20),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  XTextButton(
-                                    text: AppLocalizations.of(context)!.retry,
-                                    type: XTextButtonType.primary,
-                                    onPressed: _initializePlayer,
-                                  ),
-                                  const SizedBox(width: 16),
-                                  XTextButton(
-                                    text: AppLocalizations.of(context)!.back,
-                                    onPressed: _handleBack,
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        )
+                        _buildFailedView(context)
                       else if (_playState == PlayState.loading ||
                           _playState == PlayState.retrying)
                         _buildLoadingView()
@@ -1591,50 +1729,94 @@ class _PlayerScreenState extends State<PlayerScreen>
                       if (_playState == PlayState.buffering)
                         Positioned.fill(
                           child: Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const CircularProgressIndicator(
-                                  color: Colors.white,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xE012151C),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.12),
                                 ),
-                                Text(
-                                  AppLocalizations.of(context)!.buffering,
-                                  style: const TextStyle(color: Colors.white),
-                                ),
-                              ],
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.3,
+                                      color: AppTokens.brand,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Text(
+                                    AppLocalizations.of(context)!.buffering,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                     ],
                   ),
                 ),
+                if (showQuickBack)
+                  Positioned(
+                    left: 14,
+                    top: 10,
+                    child: SafeArea(
+                      child: XIconButton(
+                        icon: Icons.arrow_back_rounded,
+                        tooltipMessage: AppLocalizations.of(context)!.back,
+                        onPressed: _handleBack,
+                      ),
+                    ),
+                  ),
                 if (_zapOsdVisible)
                   Positioned(
-                    left: 24,
-                    top: 24,
-                    child: IgnorePointer(child: _buildZapOsd()),
+                    left: 20,
+                    top: 16,
+                    child: SafeArea(
+                      child: IgnorePointer(child: _buildZapOsd()),
+                    ),
                   ),
                 if (_numberInput.isNotEmpty)
                   Positioned(
-                    right: 24,
-                    top: 24,
-                    child: IgnorePointer(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.7),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          _numberInput,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 40,
-                            fontWeight: FontWeight.bold,
-                            decoration: TextDecoration.none,
+                    right: 20,
+                    top: 16,
+                    child: SafeArea(
+                      child: IgnorePointer(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xE612151C),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppTokens.brand.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Text(
+                            _numberInput,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 36,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.5,
+                              decoration: TextDecoration.none,
+                            ),
                           ),
                         ),
                       ),
@@ -1649,31 +1831,60 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Widget _buildZapOsd() {
-    final info = programmeInfo;
+    final nowTs = DateTime.now();
+    final mediaProvider = Provider.of<MediaProvider>(context, listen: false);
+    final info = mediaProvider.currentAndNextProgramme(_channel.id, nowTs);
     final cur = info.$2;
     final next = info.$3;
-    final displayNumber = _currentIndex >= 0 ? '${_currentIndex + 1}. ' : '';
-    final osdCacheHeight =
-        (44 * MediaQuery.of(context).devicePixelRatio).round().clamp(44, 256);
+    double? curProgress;
+    if (cur != null) {
+      final totalSec = cur.stop.difference(cur.start).inSeconds;
+      final elapsedSec = nowTs.difference(cur.start).inSeconds;
+      if (totalSec > 0) curProgress = (elapsedSec / totalSec).clamp(0.0, 1.0);
+    }
+    final osdCacheHeight = (44 * MediaQuery.of(context).devicePixelRatio)
+        .round()
+        .clamp(44, 256);
     return Material(
       color: Colors.transparent,
       child: Container(
         constraints: const BoxConstraints(maxWidth: 440),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
-          color: Colors.black.withOpacity(0.72),
-          borderRadius: BorderRadius.circular(10),
+          color: const Color(0xE612151C),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x66000000),
+              blurRadius: 16,
+              offset: Offset(0, 6),
+            ),
+          ],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (_channel.logo != null && _channel.logo!.isNotEmpty) ...[
-              CachedNetworkImage(
-                imageUrl: _channel.logo!,
+              Container(
+                width: 44,
                 height: 44,
-                memCacheHeight: osdCacheHeight,
-                fit: BoxFit.contain,
-                errorWidget: (_, __, ___) => const SizedBox(width: 0),
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: CachedNetworkImage(
+                  imageUrl: _channel.logo!,
+                  height: 34,
+                  memCacheHeight: osdCacheHeight,
+                  fit: BoxFit.contain,
+                  errorWidget: (_, __, ___) => Icon(
+                    Icons.live_tv_rounded,
+                    color: AppTokens.brand,
+                    size: 22,
+                  ),
+                ),
               ),
               const SizedBox(width: 12),
             ],
@@ -1682,18 +1893,50 @@ class _PlayerScreenState extends State<PlayerScreen>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '$displayNumber${_channel.name.isNotEmpty ? _channel.name : _channel.id}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      decoration: TextDecoration.none,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_currentIndex >= 0) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTokens.brand.withValues(alpha: 0.20),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '${_currentIndex + 1}',
+                            style: TextStyle(
+                              color: AppTokens.brand,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Flexible(
+                        child: Text(
+                          _channel.name.isNotEmpty
+                              ? _channel.name
+                              : _channel.id,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            decoration: TextDecoration.none,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
-                  if (cur != null)
+                  if (cur != null) ...[
+                    const SizedBox(height: 3),
                     Text(
                       cur.title,
                       style: const TextStyle(
@@ -1704,7 +1947,23 @@ class _PlayerScreenState extends State<PlayerScreen>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  if (next != null)
+                    if (curProgress != null) ...[
+                      const SizedBox(height: 4),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: curProgress,
+                          minHeight: 2.5,
+                          backgroundColor: Colors.white.withValues(alpha: 0.16),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            AppTokens.brand,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                  if (next != null) ...[
+                    const SizedBox(height: 3),
                     Text(
                       '${AppLocalizations.of(context)!.epgNext} ${next.title}',
                       style: const TextStyle(
@@ -1715,6 +1974,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                  ],
                 ],
               ),
             ),

@@ -1,5 +1,9 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:xplayer/localization/app_localizations.dart';
+import 'package:xplayer/providers/global_provider.dart';
 import 'package:xplayer/shared/components/x_text_button.dart';
 import 'package:xplayer/shared/theme/app_tokens.dart';
 
@@ -18,14 +22,20 @@ class OperationHintDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
+    final isTv = context.select<GlobalProvider?, bool>((g) => g?.isTV ?? false);
+    final hideVerticalChannelSwipe =
+        defaultTargetPlatform == TargetPlatform.android && !isTv;
     return AlertDialog(
       backgroundColor: AppTokens.surfacePanel,
-      title: Text(l.operationHints,
-          style: const TextStyle(color: AppTokens.textPrimary)),
+      title: Text(
+        l.operationHints,
+        style: const TextStyle(color: AppTokens.textPrimary),
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _row(Icons.swap_vert, l.hintSwitchChannel),
+          if (!hideVerticalChannelSwipe)
+            _row(Icons.swap_vert, l.hintSwitchChannel),
           _row(Icons.format_list_bulleted, l.hintChannelList),
           _row(Icons.swap_horiz, l.hintSwitchSource),
           _row(Icons.menu, l.hintMenu),
@@ -51,7 +61,10 @@ class OperationHintDialog extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: const TextStyle(color: AppTokens.textSecondary, fontSize: 15),
+              style: const TextStyle(
+                color: AppTokens.textSecondary,
+                fontSize: 15,
+              ),
             ),
           ),
         ],

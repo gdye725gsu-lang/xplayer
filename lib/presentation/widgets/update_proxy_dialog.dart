@@ -16,7 +16,6 @@ class UpdateProxyDialog extends StatefulWidget {
 class _UpdateProxyDialogState extends State<UpdateProxyDialog> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focus = FocusNode(debugLabel: 'updateProxy');
-  bool _useUpdate = true;
   bool _useSource = false;
 
   @override
@@ -24,9 +23,6 @@ class _UpdateProxyDialogState extends State<UpdateProxyDialog> {
     super.initState();
     UpdateProxy.get().then((v) {
       if (mounted) _controller.text = v ?? '';
-    });
-    UpdateProxy.getUseForUpdate().then((v) {
-      if (mounted) setState(() => _useUpdate = v);
     });
     UpdateProxy.getUseForSource().then((v) {
       if (mounted) setState(() => _useSource = v);
@@ -58,7 +54,6 @@ class _UpdateProxyDialogState extends State<UpdateProxyDialog> {
 
   Future<void> _save() async {
     await UpdateProxy.set(_controller.text); // 空 = 清除(直连)
-    await UpdateProxy.setUseForUpdate(_useUpdate);
     await UpdateProxy.setUseForSource(_useSource);
     if (mounted) Navigator.of(context).pop();
   }
@@ -68,8 +63,10 @@ class _UpdateProxyDialogState extends State<UpdateProxyDialog> {
     final l = AppLocalizations.of(context)!;
     return AlertDialog(
       backgroundColor: AppTokens.surfacePanel,
-      title: Text(l.updateProxy,
-          style: const TextStyle(color: AppTokens.textPrimary)),
+      title: Text(
+        l.updateProxy,
+        style: const TextStyle(color: AppTokens.textPrimary),
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -97,19 +94,13 @@ class _UpdateProxyDialogState extends State<UpdateProxyDialog> {
             contentPadding: EdgeInsets.zero,
             dense: true,
             activeColor: AppTokens.brand,
-            title: Text(l.proxyForUpdate,
-                style: const TextStyle(
-                    color: AppTokens.textPrimary, fontSize: 14)),
-            value: _useUpdate,
-            onChanged: (v) => setState(() => _useUpdate = v),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            activeColor: AppTokens.brand,
-            title: Text(l.proxyForSource,
-                style: const TextStyle(
-                    color: AppTokens.textPrimary, fontSize: 14)),
+            title: Text(
+              l.proxyForSource,
+              style: const TextStyle(
+                color: AppTokens.textPrimary,
+                fontSize: 14,
+              ),
+            ),
             value: _useSource,
             onChanged: (v) => setState(() => _useSource = v),
           ),

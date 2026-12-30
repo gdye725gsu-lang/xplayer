@@ -19,8 +19,9 @@ class _SplashScreenState extends State<SplashScreen> {
     super.initState();
     // 放到首帧之后再初始化:initializeApp 起步就会 notifyListeners,
     // 若在 initState 同步触发会报 "setState() called during build"。
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _initializeAndNavigate());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _initializeAndNavigate(),
+    );
   }
 
   void _initializeAndNavigate() async {
@@ -34,12 +35,14 @@ class _SplashScreenState extends State<SplashScreen> {
     // 初始化应用数据（启动时自动更新对所有用户免费开放）
     await mediaProvider.initializeApp();
 
-    // 确保至少显示启动屏1秒
-    await Future.delayed(const Duration(seconds: 1));
-
     if (mounted) {
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (context) => const HomeScreen()),
+        PageRouteBuilder<void>(
+          transitionDuration: const Duration(milliseconds: 180),
+          pageBuilder: (context, animation, _) => const HomeScreen(),
+          transitionsBuilder: (context, animation, _, child) =>
+              FadeTransition(opacity: animation, child: child),
+        ),
       );
     }
   }
@@ -62,10 +65,7 @@ class _SplashScreenState extends State<SplashScreen> {
             Text(
               localizations.appDescription,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-              ),
+              style: const TextStyle(color: Colors.white, fontSize: 16),
             ),
             const SizedBox(height: 40),
             Consumer<MediaProvider>(
@@ -73,9 +73,7 @@ class _SplashScreenState extends State<SplashScreen> {
                 return mediaProvider.isInitializing
                     ? Column(
                         children: [
-                          const CircularProgressIndicator(
-                            color: Colors.green,
-                          ),
+                          const CircularProgressIndicator(color: Colors.green),
                           const SizedBox(height: 16),
                           Text(
                             localizations.loading,

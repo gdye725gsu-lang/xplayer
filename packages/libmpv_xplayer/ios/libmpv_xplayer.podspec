@@ -12,9 +12,9 @@ Pod::Spec.new do |s|
   s.description      = <<-DESC
   Complete native playback assets for XPlayer on iOS.
                        DESC
-  s.homepage         = 'https://github.com/TNT-Likely/xplayer'
+  s.homepage         = 'https://github.com/gdye725gsu-lang/xplayer'
   s.license          = { :file => '../LICENSE' }
-  s.author           = 'TNT-Likely'
+  s.author           = 'gdye725gsu-lang'
 
   s.source           = { :path => '.' }
   s.source_files     = 'Classes/**/*.swift', 'Headers/**/*.h'

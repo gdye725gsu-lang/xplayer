@@ -8,8 +8,10 @@ import 'package:xplayer/localization/app_localizations.dart';
 import 'package:xplayer/providers/global_provider.dart';
 import 'package:xplayer/providers/media_provider.dart';
 import 'package:xplayer/services/player/x_player_backend.dart';
+import 'package:xplayer/services/sleep_timer.dart';
 import 'package:xplayer/shared/components/ipv6_badge.dart';
 import 'package:xplayer/shared/components/x_icon_button.dart';
+import 'package:xplayer/shared/theme/app_tokens.dart';
 import 'package:xplayer/utils/url_utils.dart';
 
 typedef PlayPauseCallback = void Function(bool isPlaying);
@@ -30,7 +32,7 @@ class PlayerActionsWidget extends StatefulWidget {
   final VoidCallback? showSourceSwitch;
   final VoidCallback? onToggleDiag;
 
-  /// 当前播放的源地址(用于判断 IPv6 角标)
+  /// 当前播放的源地址(用于判断 IPv6 角标与多源序号)
   final String? sourceLink;
 
   /// 当前流是否有多档画质可选(决定画质按钮是否显示)
@@ -42,6 +44,10 @@ class PlayerActionsWidget extends StatefulWidget {
   final bool hasAudioTracks;
   final VoidCallback? showAudioTrackSelect;
   final VoidCallback? onCast;
+
+  /// 顶部返回与空白区域点击关闭浮层回调(可选)
+  final VoidCallback? onBack;
+  final VoidCallback? onDismiss;
 
   const PlayerActionsWidget({
     super.key,
@@ -62,6 +68,8 @@ class PlayerActionsWidget extends StatefulWidget {
     this.hasAudioTracks = false,
     this.showAudioTrackSelect,
     this.onCast,
+    this.onBack,
+    this.onDismiss,
   });
 
   @override
@@ -181,28 +189,147 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final iDWidget = Text(
-      widget.channel.id,
-      style: const TextStyle(
-        color: Colors.white,
-        fontSize: 50,
-        decoration: TextDecoration.none,
+  Widget _buildLogoAvatar(int cacheHeight) {
+    final fallbackIcon = Icon(
+      Icons.live_tv_rounded,
+      color: AppTokens.brand,
+      size: 24,
+    );
+    final hasLogo =
+        widget.channel.logo != null && widget.channel.logo!.trim().isNotEmpty;
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      alignment: Alignment.center,
+      child: hasLogo
+          ? Padding(
+              padding: const EdgeInsets.all(6),
+              child: CachedNetworkImage(
+                imageUrl: widget.channel.logo!,
+                height: 36,
+                memCacheHeight: cacheHeight,
+                fit: BoxFit.contain,
+                errorWidget: (_, __, ___) => fallbackIcon,
+              ),
+            )
+          : fallbackIcon,
+    );
+  }
+
+  String? _sourceIndexBadgeText() {
+    final seen = <String>[];
+    for (final s in widget.channel.source) {
+      if (!seen.contains(s.link)) {
+        seen.add(s.link);
+      }
+    }
+    if (seen.length <= 1) return null;
+    final idx = widget.sourceLink != null
+        ? seen.indexOf(widget.sourceLink!)
+        : 0;
+    final current = idx >= 0 ? idx + 1 : 1;
+    return '$current/${seen.length}';
+  }
+
+  Widget _buildTopBar(AppLocalizations l, String channelTitle) {
+    final sleepRem = sleepTimer.isActive ? sleepTimer.remaining : null;
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xBF0A0C10), Color(0x000A0C10)],
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 16, 12),
+          child: Row(
+            children: [
+              XIconButton(
+                icon: Icons.arrow_back_rounded,
+                tooltipMessage: l.back,
+                onPressed: widget.onBack,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  channelTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+              ),
+              if (sleepRem != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xCC161A22),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: AppTokens.brand.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.bedtime_rounded,
+                        size: 14,
+                        color: AppTokens.brand,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '${sleepRem.inMinutes + 1}m',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
+  }
 
+  @override
+  Widget build(BuildContext context) {
     final globalProvider = Provider.of<GlobalProvider>(context, listen: false);
     final mediaProvider = Provider.of<MediaProvider>(context, listen: false);
     final isMobile = globalProvider.isMobile;
     final mediaQuery = MediaQuery.of(context);
-    final wide = mediaQuery.size.width >= 600;
-    final logoCacheHeight = (42 * mediaQuery.devicePixelRatio).round().clamp(
-          42,
-          256,
-        );
+    final sideBySide = mediaQuery.size.width >= 880;
+    final compact = mediaQuery.size.width < 600;
+    final logoCacheHeight = (44 * mediaQuery.devicePixelRatio).round().clamp(
+      44,
+      256,
+    );
 
     final l = AppLocalizations.of(context)!;
+    final channelTitle = widget.channel.name.isNotEmpty
+        ? widget.channel.name
+        : widget.channel.id;
     final nowTs = DateTime.now();
     final (_, curProg, nextProg) = mediaProvider.currentAndNextProgramme(
       widget.channel.id,
@@ -218,20 +345,13 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
       if (remMin > 0) curRemaining = l.epgRemaining(remMin);
     }
 
+    final sourceBadge = _sourceIndexBadgeText();
+
     final infoRow = Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (widget.channel.logo != null && widget.channel.logo!.isNotEmpty)
-          CachedNetworkImage(
-            imageUrl: widget.channel.logo!,
-            height: 42,
-            memCacheHeight: logoCacheHeight,
-            fit: BoxFit.fitHeight,
-            errorWidget: (context, url, error) => iDWidget,
-          )
-        else
-          iDWidget,
-        const SizedBox(width: 8),
+        _buildLogoAvatar(logoCacheHeight),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -241,22 +361,24 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
                 children: [
                   Flexible(
                     child: Text(
-                      curProg != null
-                          ? curProg.title
-                          : (widget.channel.name.isNotEmpty
-                              ? widget.channel.name
-                              : widget.channel.id),
-                      style: const TextStyle(
+                      channelTitle,
+                      style: TextStyle(
                         color: Colors.white,
                         decoration: TextDecoration.none,
-                        fontSize: 22,
+                        fontSize: compact ? 17 : 20,
+                        fontWeight: FontWeight.w700,
                       ),
                       overflow: TextOverflow.ellipsis,
                       maxLines: 1,
                     ),
                   ),
                   const SizedBox(width: 8),
+                  _liveBadge(),
                   _streamInfoChip(),
+                  if (sourceBadge != null) ...[
+                    const SizedBox(width: 6),
+                    _pillChip(sourceBadge),
+                  ],
                   if (isIpv6Url(widget.sourceLink)) ...[
                     const SizedBox(width: 6),
                     const Ipv6Badge(),
@@ -264,11 +386,25 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
                 ],
               ),
               if (curProg != null) ...[
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 Row(
                   children: [
+                    Flexible(
+                      child: Text(
+                        curProg.title,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          decoration: TextDecoration.none,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Text(
-                      '${formatTime(curProg.start)}-${formatTime(curProg.stop)}',
+                      '${formatTime(curProg.start)}–${formatTime(curProg.stop)}',
                       style: const TextStyle(
                         color: Colors.white70,
                         decoration: TextDecoration.none,
@@ -276,28 +412,29 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
                       ),
                     ),
                     if (curRemaining != null) ...[
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Text(
                         curRemaining,
                         style: const TextStyle(
                           color: Colors.white54,
                           decoration: TextDecoration.none,
-                          fontSize: 12,
+                          fontSize: 11,
                         ),
                       ),
                     ],
                   ],
                 ),
                 if (curProgress != null) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 5),
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
+                    borderRadius: BorderRadius.circular(999),
                     child: LinearProgressIndicator(
                       value: curProgress,
-                      minHeight: 3,
-                      backgroundColor: Colors.white24,
-                      valueColor:
-                          const AlwaysStoppedAnimation<Color>(Colors.redAccent),
+                      minHeight: 3.5,
+                      backgroundColor: Colors.white.withValues(alpha: 0.16),
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        AppTokens.brand,
+                      ),
                     ),
                   ),
                 ],
@@ -325,7 +462,7 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
     final actionButtons = <Widget>[
       if (hasError) ...[
         XIconButton(
-          icon: Icons.refresh,
+          icon: Icons.refresh_rounded,
           label: l.retry,
           autofocus: true,
           onPressed: () => widget.onRetryInit?.call(),
@@ -335,7 +472,8 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
       XIconButton(
         onPressed: _handlePlayPause,
         autofocus: !hasError,
-        icon: _isPlaying ? Icons.pause : Icons.play_arrow,
+        type: XIconButtonType.primary,
+        icon: _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
         label: _isPlaying ? l.pause : l.play,
       ),
       const SizedBox(width: 8),
@@ -345,26 +483,28 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
           if (!mounted) return;
           _updateIsFavorite();
         },
-        iconColor: _isFavorite ? Colors.red : Colors.white,
-        icon: _isFavorite ? Icons.favorite : Icons.favorite_outline,
+        iconColor: _isFavorite ? Colors.redAccent : Colors.white,
+        icon: _isFavorite
+            ? Icons.favorite_rounded
+            : Icons.favorite_border_rounded,
         label: _isFavorite ? l.favorited : l.favorite,
       ),
       const SizedBox(width: 8),
       XIconButton(
-        icon: Icons.list,
+        icon: Icons.format_list_bulleted_rounded,
         label: l.channelList,
         onPressed: () => widget.showChannelSelect?.call(),
       ),
       const SizedBox(width: 8),
       XIconButton(
-        icon: Icons.swap_horiz,
+        icon: Icons.swap_horiz_rounded,
         label: l.sourceSwitch,
         onPressed: () => widget.showSourceSwitch?.call(),
       ),
       const SizedBox(width: 8),
       if (widget.hasQualityOptions) ...[
         XIconButton(
-          icon: Icons.high_quality,
+          icon: Icons.hd_outlined,
           label: l.quality,
           onPressed: () => widget.showQualitySelect?.call(),
         ),
@@ -372,7 +512,7 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
       ],
       if (widget.hasAudioTracks) ...[
         XIconButton(
-          icon: Icons.audiotrack,
+          icon: Icons.audiotrack_rounded,
           label: l.audioTrack,
           onPressed: () => widget.showAudioTrackSelect?.call(),
         ),
@@ -380,20 +520,21 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
       ],
       if (widget.onCast != null) ...[
         XIconButton(
-          icon: Icons.live_tv,
+          icon: Icons.cast_rounded,
           label: l.actionCast,
           onPressed: () => widget.onCast!(),
         ),
         const SizedBox(width: 8),
       ],
       XIconButton(
-        icon: Icons.bedtime,
+        icon: Icons.bedtime_outlined,
+        iconColor: sleepTimer.isActive ? AppTokens.brand : Colors.white,
         label: l.actionSleep,
         onPressed: () => widget.showSleepTimer?.call(),
       ),
       const SizedBox(width: 8),
       XIconButton(
-        icon: Icons.info_outline,
+        icon: Icons.info_outline_rounded,
         label: l.actionDiag,
         onPressed: () => widget.onToggleDiag?.call(),
       ),
@@ -406,6 +547,71 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
         ),
     ];
 
+    final dockMargin = compact
+        ? const EdgeInsets.fromLTRB(10, 0, 10, 8)
+        : const EdgeInsets.fromLTRB(18, 0, 18, 14);
+
+    final bottomDock = SafeArea(
+      top: false,
+      child: Container(
+        width: double.infinity,
+        margin: dockMargin,
+        constraints: BoxConstraints(
+          minHeight: 92,
+          maxWidth: 1240,
+          maxHeight: mediaQuery.size.height * 0.65,
+        ),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 14.0 : 18.0,
+          vertical: compact ? 10.0 : 12.0,
+        ),
+        decoration: BoxDecoration(
+          color: const Color(0xEB12151C),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x8A000000),
+              blurRadius: 24,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
+        child: sideBySide
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: infoRow),
+                  const SizedBox(width: 16),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: actionButtons,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  infoRow,
+                  const SizedBox(height: 10),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: actionButtons,
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+
     return Focus(
       skipTraversal: true,
       canRequestFocus: false,
@@ -415,45 +621,79 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
       },
       child: Listener(
         onPointerDown: (_) => widget.onFocusChange?.call(),
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          child: Container(
-            width: double.infinity,
-            constraints: BoxConstraints(
-              minHeight: 96,
-              maxHeight: mediaQuery.size.height,
+        child: Column(
+          children: [
+            if (widget.onBack != null) _buildTopBar(l, channelTitle),
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: widget.onDismiss,
+                child: const SizedBox.expand(),
+              ),
             ),
-            color: const Color.fromRGBO(48, 48, 48, 0.86),
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-            child: wide
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(child: infoRow),
-                      const SizedBox(width: 16),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: actionButtons,
-                      ),
-                    ],
-                  )
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      infoRow,
-                      const SizedBox(height: 8),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: actionButtons,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                  ),
+            Align(alignment: Alignment.bottomCenter, child: bottomDock),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _liveBadge() {
+    final active = _isPlaying && !widget.backend.notifier.value.hasError;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: active
+            ? AppTokens.brand.withValues(alpha: 0.18)
+            : Colors.white.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(
+          color: active
+              ? AppTokens.brand.withValues(alpha: 0.55)
+              : Colors.white.withValues(alpha: 0.18),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 5,
+            height: 5,
+            decoration: BoxDecoration(
+              color: active ? AppTokens.brand : Colors.white54,
+              shape: BoxShape.circle,
+            ),
           ),
+          const SizedBox(width: 4),
+          Text(
+            'LIVE',
+            style: TextStyle(
+              color: active ? AppTokens.brand : Colors.white70,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.4,
+              decoration: TextDecoration.none,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pillChip(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          decoration: TextDecoration.none,
         ),
       ),
     );
@@ -473,21 +713,9 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
   Widget _streamInfoChip() {
     final String? label = _resolutionLabel();
     if (label == null) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.18),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          decoration: TextDecoration.none,
-        ),
-      ),
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: _pillChip(label),
     );
   }
 

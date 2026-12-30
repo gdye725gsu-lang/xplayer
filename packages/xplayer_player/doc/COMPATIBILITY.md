@@ -1,6 +1,6 @@
 # 兼容范围与设备验收
 
-最新结果见[常用格式 HTML 补测报告](https://github.com/TNT-Likely/xplayer/blob/6dda5af460371c9113c4769ce36973f38f04b7b5/packages/xplayer_player/validation/2026-10-25-common-formats.html)：Android MLP 渲染失败已修复，36 组样本在 Android 手机、Android TV、iPhone、iPad 模拟器与 macOS 均通过。直播源与声音原验收见[此前报告](https://github.com/TNT-Likely/xplayer/blob/6dda5af460371c9113c4769ce36973f38f04b7b5/packages/xplayer_player/validation/2026-10-25-audio-acceptance.html)。
+最新结果见[常用格式 HTML 补测报告](https://github.com/gdye725gsu-lang/xplayer/blob/6dda5af460371c9113c4769ce36973f38f04b7b5/packages/xplayer_player/validation/2026-10-25-common-formats.html)：Android MLP 渲染失败已修复，36 组样本在 Android 手机、Android TV、iPhone、iPad 模拟器与 macOS 均通过。直播源与声音原验收见[此前报告](https://github.com/gdye725gsu-lang/xplayer/blob/6dda5af460371c9113c4769ce36973f38f04b7b5/packages/xplayer_player/validation/2026-10-25-audio-acceptance.html)。
 
 ## 先区分五层
 
@@ -28,7 +28,7 @@ Apple 使用完整解码路径优先，避免 AVPlayer 只显示视频而忽略�
 
 ## 具体构建
 
-固定版本、SHA-256 与四个适配器见 [native 构建说明](https://github.com/TNT-Likely/xplayer/tree/main/packages/libmpv_xplayer) 和 [机器清单](https://github.com/TNT-Likely/xplayer/blob/main/packages/libmpv_xplayer/native_builds.json)。Android 包含四种 ABI；Windows 使用普通 x86_64 LGPL 完整构建，避免要求 x86_64-v3。Linux 使用发行版 libmpv/FFmpeg，因此实际能力要在目标发行版运行矩阵，不能只按包名判断。
+固定版本、SHA-256 与四个适配器见 [native 构建说明](https://github.com/gdye725gsu-lang/xplayer/tree/main/packages/libmpv_xplayer) 和 [机器清单](https://github.com/gdye725gsu-lang/xplayer/blob/main/packages/libmpv_xplayer/native_builds.json)。Android 包含四种 ABI；Windows 使用普通 x86_64 LGPL 完整构建，避免要求 x86_64-v3。Linux 使用发行版 libmpv/FFmpeg，因此实际能力要在目标发行版运行矩阵，不能只按包名判断。
 
 当前宿主采用 Flutter 3.41.9 / Dart 3.11，Android debug 构建最低 API 24，iOS 13，macOS 10.15。它们是本宿主工程的系统下限，不是已逐版本实测的承诺。Windows 与 Linux 的桌面环境、GPU/驱动及动态库要求另受 Flutter 与发行版影响。
 
@@ -49,9 +49,9 @@ Apple 使用完整解码路径优先，避免 AVPlayer 只显示视频而忽略�
 
 TrueHD 解码输出 PCM；尚未实现/验收 Dolby Atmos 对象渲染或 HDMI bitstream 透传。DTS 样本也不能代表所有 DTS-HD 扩展模式。没有 DRM、密钥或有效鉴权信息时，添加 decoder 无法恢复内容。
 
-[2026-10-25 验证记录](https://github.com/TNT-Likely/xplayer/blob/6dda5af460371c9113c4769ce36973f38f04b7b5/packages/xplayer_player/validation/2026-10-25.json) 保留了首次矩阵与复测：macOS 18/18 无界面软解；Android TV ARM64 模拟器 40/40，包括 17 组合成媒体 × 两种模式与 3 条真实流 × 两种模式；iPad 模拟器 18 组媒体 × 两种模式通过，LAN 全量中曾有一次超时，后续专项 6/6。合成样本为 160×96，验证 decoder 存在及基本执行，不用于证明高分辨率硬件性能。
+[2026-10-25 验证记录](https://github.com/gdye725gsu-lang/xplayer/blob/6dda5af460371c9113c4769ce36973f38f04b7b5/packages/xplayer_player/validation/2026-10-25.json) 保留了首次矩阵与复测：macOS 18/18 无界面软解；Android TV ARM64 模拟器 40/40，包括 17 组合成媒体 × 两种模式与 3 条真实流 × 两种模式；iPad 模拟器 18 组媒体 × 两种模式通过，LAN 全量中曾有一次超时，后续专项 6/6。合成样本为 160×96，验证 decoder 存在及基本执行，不用于证明高分辨率硬件性能。
 
-iOS 模拟器上游构建没有启用音频输出驱动；本地适配器现已重编模拟器 mpv 切片并启用 AudioUnit，见 [原生构建说明](https://github.com/TNT-Likely/xplayer/tree/main/packages/libmpv_xplayer)。上述早期 null audio 结果仅保留为历史解码证据，不能标记为声音通过。新的输出检查需记录 `audioOutputDriver`、输出 PCM 参数和音量，以及暂停恢复结果。真实扬声器、蓝牙和电话中断仍不能由模拟器替代；Windows/Linux 已有 CI 配置，本地 macOS 环境没有替代执行这两个平台的运行验收。
+iOS 模拟器上游构建没有启用音频输出驱动；本地适配器现已重编模拟器 mpv 切片并启用 AudioUnit，见 [原生构建说明](https://github.com/gdye725gsu-lang/xplayer/tree/main/packages/libmpv_xplayer)。上述早期 null audio 结果仅保留为历史解码证据，不能标记为声音通过。新的输出检查需记录 `audioOutputDriver`、输出 PCM 参数和音量，以及暂停恢复结果。真实扬声器、蓝牙和电话中断仍不能由模拟器替代；Windows/Linux 已有 CI 配置，本地 macOS 环境没有替代执行这两个平台的运行验收。
 
 ## 设备验收表
 

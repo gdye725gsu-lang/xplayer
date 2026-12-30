@@ -1,5 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:isolate';
+
+final Converter<List<int>, Object?> _utf8JsonDecoder = utf8.decoder.fuse(
+  json.decoder,
+);
 
 class Source {
   final String title;
@@ -101,35 +106,61 @@ Map<String, String> _parseAttributes(Object? attributesString) {
     for (final pair in attributePairs) {
       final separator = pair.indexOf(': ');
       if (separator > 0) {
-        attributesMap[pair.substring(0, separator)] =
-            pair.substring(separator + 2);
+        attributesMap[pair.substring(0, separator)] = pair.substring(
+          separator + 2,
+        );
       }
     }
   }
   return attributesMap;
 }
 
+List<Channel> _channelsFromDecoded(Object? decoded) {
+  final List<dynamic> channelsJson;
+  if (decoded is List) {
+    channelsJson = decoded;
+  } else if (decoded is Map<String, dynamic>) {
+    channelsJson = (decoded['items'] ?? decoded['channels'] ?? []) as List;
+  } else {
+    return [];
+  }
+  return channelsJson
+      .whereType<Map>()
+      .map((item) => Channel.fromJson(Map<String, dynamic>.from(item)))
+      .toList();
+}
+
 List<Channel> parseChannels(String jsonString) {
   if (jsonString.trim().isEmpty) return [];
   try {
-    final decoded = json.decode(jsonString);
-    // 缓存实际格式是 jsonEncode(toChannels()) —— 一个数组;
-    // 同时兼容 {items:[...]} / {channels:[...]} 的对象格式。
-    final List<dynamic> channelsJson;
-    if (decoded is List) {
-      channelsJson = decoded;
-    } else if (decoded is Map<String, dynamic>) {
-      channelsJson = (decoded['items'] ?? decoded['channels'] ?? []) as List;
-    } else {
-      channelsJson = [];
-    }
-    return channelsJson
-        .whereType<Map>()
-        .map((item) => Channel.fromJson(Map<String, dynamic>.from(item)))
-        .toList();
+    return _channelsFromDecoded(json.decode(jsonString));
   } catch (_) {
     return [];
   }
+}
+
+List<Channel> _readAndParseChannelsFileSync(String filePath) {
+  try {
+    final file = File(filePath);
+    if (!file.existsSync()) return [];
+    final bytes = file.readAsBytesSync();
+    if (bytes.isEmpty) return [];
+    return _channelsFromDecoded(_utf8JsonDecoder.convert(bytes));
+  } catch (_) {
+    return [];
+  }
+}
+
+/// 直接在后台 Isolate 读取并解析频道缓存文件，避免在主线程分配与拷贝数 MB 的大字符串。
+Future<List<Channel>?> parseChannelsFileAsync(String filePath) async {
+  final file = File(filePath);
+  if (!await file.exists()) return null;
+  final stat = await file.stat();
+  if (stat.size <= 0) return const [];
+  if (stat.size < 16384) {
+    return _readAndParseChannelsFileSync(filePath);
+  }
+  return Isolate.run(() => _readAndParseChannelsFileSync(filePath));
 }
 
 /// 大播放列表 JSON 反序列化放到后台 Isolate，避免阻塞主线程造成掉帧。

@@ -23,8 +23,8 @@
 
 #define AppName "xplayer"
 #define AppExe "xplayer.exe"
-#define AppPublisher "TNT-Likely"
-#define AppUrl "https://github.com/TNT-Likely/xplayer"
+#define AppPublisher "gdye725gsu-lang"
+#define AppUrl "https://github.com/gdye725gsu-lang/xplayer"
 
 [Setup]
 ; Keep this GUID stable across releases so upgrades replace the prior install.

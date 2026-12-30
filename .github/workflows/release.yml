@@ -66,7 +66,7 @@ jobs:
           for target in android windows macos ios linux; do
             if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
               FOUND=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${target}&per_page=10" \
-                --jq ".artifacts[] | select(.expired == false and .workflow_run.head_branch == \"${GITHUB_REF_NAME}\") | .id" \
+                --jq ".artifacts[] | select(.expired == false and .workflow_run.head_sha == \"${GITHUB_SHA}\") | .id" \
                 | head -n 1 || true)
               if [ -n "${FOUND:-}" ]; then
                 echo "${target}=true" >> "$GITHUB_OUTPUT"
@@ -1042,7 +1042,7 @@ jobs:
           name: linux
           path: ./dist/linux
 
-      - name: Recover completed branch artifacts from earlier runs
+      - name: Recover completed commit artifacts from earlier runs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -1052,10 +1052,10 @@ jobs:
               continue
             fi
             RUN_ID=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${target}&per_page=10" \
-              --jq ".artifacts[] | select(.expired == false and .workflow_run.head_branch == \"${GITHUB_REF_NAME}\") | .workflow_run.id" \
+              --jq ".artifacts[] | select(.expired == false and .workflow_run.head_sha == \"${GITHUB_SHA}\") | .workflow_run.id" \
               | head -n 1 || true)
             if [ -n "${RUN_ID:-}" ]; then
-              echo "Recovering ${target} artifact from same-branch run ${RUN_ID}..."
+              echo "Recovering ${target} artifact from same-SHA run ${RUN_ID}..."
               mkdir -p "./dist/${target}"
               gh run download "${RUN_ID}" -R "${GITHUB_REPOSITORY}" -n "${target}" -D "./dist/${target}" || true
             fi

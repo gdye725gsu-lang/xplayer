@@ -20,7 +20,7 @@ Darwin 原生适配器基于上游 1.1.4，Android 基于 1.3.8，Windows 基于
 
 ## 验证
 
-`../xplayer_player/tool/generate_playback_fixtures.py` 生成 36 组样本，覆盖 TrueHD 5.1、MLP、HEVC Main10、DTS、AC-3、E-AC-3、AAC/HE-AAC/v2、FLAC、ALAC、VP8/VP9、AV1、MPEG-2、WMV/WMA、纯音频、HLS TS/fMP4 与 DASH。HE-AAC 采用包内自行生成的音调，固定 SHA-256，见[样本说明](https://github.com/TNT-Likely/xplayer/blob/main/packages/xplayer_player/test/fixtures/README.md)。
+`../xplayer_player/tool/generate_playback_fixtures.py` 生成 36 组样本，覆盖 TrueHD 5.1、MLP、HEVC Main10、DTS、AC-3、E-AC-3、AAC/HE-AAC/v2、FLAC、ALAC、VP8/VP9、AV1、MPEG-2、WMV/WMA、纯音频、HLS TS/fMP4 与 DASH。HE-AAC 采用包内自行生成的音调，固定 SHA-256，见[样本说明](https://github.com/gdye725gsu-lang/xplayer/blob/main/packages/xplayer_player/test/fixtures/README.md)。
 
 `../xplayer_player/tool/check_decoder_compatibility.py` 校验实际音频解码参数、视频解码参数和至少一秒的时钟推进，进程超时单独标记失败。`.github/workflows/playback-compatibility.yml` 在 macOS、Windows、Linux 运行此矩阵，并在 Windows 构建应用以检查 CMake / ANGLE 集成；不能用这份配置代替尚未执行的 CI 结果。
 
