@@ -75,18 +75,24 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getLogcat" -> {
-                        try {
-                            result.success(readLogcat())
-                        } catch (e: Exception) {
-                            result.error("LOGCAT_ERR", e.message, null)
-                        }
+                        Thread {
+                            try {
+                                val out = readLogcat()
+                                runOnUiThread { result.success(out) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("LOGCAT_ERR", e.message, null) }
+                            }
+                        }.start()
                     }
                     "getCodecs" -> {
-                        try {
-                            result.success(probeCodecs())
-                        } catch (e: Exception) {
-                            result.error("CODEC_ERR", e.message, null)
-                        }
+                        Thread {
+                            try {
+                                val out = probeCodecs()
+                                runOnUiThread { result.success(out) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("CODEC_ERR", e.message, null) }
+                            }
+                        }.start()
                     }
                     "getAppLog" -> result.success(MediaLogBuffer.dump())
                     "appLog" -> {

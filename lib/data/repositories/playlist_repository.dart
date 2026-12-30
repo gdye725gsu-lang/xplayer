@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:xml/xml.dart';
+import 'package:xplayer/data/models/channel_model.dart';
 import 'package:xplayer/data/models/playlist_model.dart';
 import 'package:xplayer/data/models/programme_model.dart';
 import 'package:xplayer/data/repositories/channels_file_storage.dart';
@@ -15,6 +16,10 @@ import 'package:xplayer/data/repositories/playlist_database_recovery.dart';
 import 'package:xplayer/extensions/m3u.dart';
 import 'package:xplayer/services/update/update_proxy.dart';
 import 'package:xplayer_player/xplayer_player.dart' show prepareM3uForPlayback;
+
+final Converter<List<int>, Object?> _epgUtf8JsonDecoder = utf8.decoder.fuse(
+  json.decoder,
+);
 
 Uint8List _maybeGunzip(Uint8List bytes) {
   if (bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) {
@@ -38,13 +43,69 @@ List<Programme> _decodeAndParseEpg(Uint8List rawBytes) {
   final body = utf8.decode(data, allowMalformed: true);
   final document = XmlDocument.parse(body);
   final programmes = <Programme>[];
+  final seen = <String>{};
   for (final element in document.findAllElements('programme')) {
     final parsed = Programme.tryFromXmlElement(element);
     if (parsed != null) {
-      programmes.add(parsed);
+      final key =
+          '${parsed.channel}|${parsed.start.millisecondsSinceEpoch}'
+          '|${parsed.stop.millisecondsSinceEpoch}|${parsed.title}';
+      if (seen.add(key)) {
+        programmes.add(parsed);
+      }
     }
   }
   return programmes;
+}
+
+List<Programme> _readAndParseEpgCacheSync(String filePath, int cutoffEpochMs) {
+  try {
+    final file = File(filePath);
+    if (!file.existsSync()) return const [];
+    final bytes = file.readAsBytesSync();
+    if (bytes.isEmpty) return const [];
+    final decoded = _epgUtf8JsonDecoder.convert(bytes);
+    if (decoded is! List) return const [];
+    final result = <Programme>[];
+    for (final item in decoded) {
+      if (item is Map) {
+        final p = Programme.tryFromJson(Map<String, dynamic>.from(item));
+        if (p != null && p.stop.millisecondsSinceEpoch >= cutoffEpochMs) {
+          result.add(p);
+        }
+      }
+    }
+    return result;
+  } catch (_) {
+    return const [];
+  }
+}
+
+String _encodeEpgCacheSync(List<Programme> programmes) {
+  return jsonEncode(programmes.map((p) => p.toJson()).toList(growable: false));
+}
+
+/// 直接读取 SQLite 文件头（偏移 60..63 字节的 big-endian `user_version`），
+/// 避免每次冷启动额外执行一次完整的 `openDatabase` + `close`。
+Future<int?> _readSqliteUserVersion(File dbFile) async {
+  RandomAccessFile? raf;
+  try {
+    raf = await dbFile.open(mode: FileMode.read);
+    final header = await raf.read(64);
+    if (header.length < 64) return null;
+    // "SQLite format 3\0"
+    if (header[0] != 0x53 ||
+        header[1] != 0x51 ||
+        header[2] != 0x4c ||
+        header[3] != 0x69) {
+      return null;
+    }
+    return ByteData.sublistView(header).getInt32(60, Endian.big);
+  } catch (_) {
+    return null;
+  } finally {
+    await raf?.close();
+  }
 }
 
 class PlaylistRepository {
@@ -58,31 +119,29 @@ class PlaylistRepository {
 
   Future<Database> get database {
     if (_database != null) return Future.value(_database!);
-    return _dbOpenFuture ??= _initDB().then((db) {
-      _database = db;
-      return db;
-    }, onError: (Object e, StackTrace st) {
-      _dbOpenFuture = null;
-      Error.throwWithStackTrace(e, st);
-    });
+    return _dbOpenFuture ??= _initDB().then(
+      (db) {
+        _database = db;
+        return db;
+      },
+      onError: (Object e, StackTrace st) {
+        _dbOpenFuture = null;
+        Error.throwWithStackTrace(e, st);
+      },
+    );
   }
 
   Future<Database> _initDB() async {
     final documentsDirectory = await getApplicationDocumentsDirectory();
     final path = p.join(documentsDirectory.path, 'playlists-2.db');
 
-    // 在打开数据库前，检查是否需要迁移并创建备份
+    // 在打开数据库前，通过 64 字节文件头快速检查是否需要从 v1 迁移并创建备份
     final dbFile = File(path);
     if (await dbFile.exists()) {
-      try {
-        final tempDb = await openDatabase(path, readOnly: true);
-        final version = await tempDb.getVersion();
-        await tempDb.close();
-
-        if (version < 2) {
-          await PlaylistDatabaseRecovery.createBackup();
-        }
-      } catch (_) {}
+      final version = await _readSqliteUserVersion(dbFile);
+      if (version != null && version > 0 && version < 2) {
+        await PlaylistDatabaseRecovery.createBackup();
+      }
     }
 
     return await openDatabase(
@@ -161,17 +220,13 @@ class PlaylistRepository {
   Future<Playlist> insertPlaylist(Playlist playlist) async {
     final db = await database;
     final now = DateTime.now().toUtc().toIso8601String();
-    final id = await db.insert(
-      'Playlists',
-      {
-        'name': playlist.name,
-        'url': playlist.url,
-        'epgUrl': playlist.epgUrl,
-        'created_at': now,
-        'updated_at': now,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    final id = await db.insert('Playlists', {
+      'name': playlist.name,
+      'url': playlist.url,
+      'epgUrl': playlist.epgUrl,
+      'created_at': now,
+      'updated_at': now,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
 
     return Playlist(
       name: playlist.name,
@@ -188,17 +243,13 @@ class PlaylistRepository {
     final now = DateTime.now().toUtc().toIso8601String();
     final batch = db.batch();
     for (final playlist in playlists) {
-      batch.insert(
-        'Playlists',
-        {
-          'name': playlist.name,
-          'url': playlist.url,
-          'epgUrl': playlist.epgUrl,
-          'created_at': now,
-          'updated_at': now,
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      batch.insert('Playlists', {
+        'name': playlist.name,
+        'url': playlist.url,
+        'epgUrl': playlist.epgUrl,
+        'created_at': now,
+        'updated_at': now,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
     }
     await batch.commit(noResult: true);
   }
@@ -245,8 +296,9 @@ class PlaylistRepository {
   Future<void> _cleanupManagedLocalM3uIfUnused(String url) async {
     try {
       final uri = Uri.tryParse(url);
-      final filePath =
-          (uri != null && uri.scheme == 'file') ? uri.toFilePath() : url;
+      final filePath = (uri != null && uri.scheme == 'file')
+          ? uri.toFilePath()
+          : url;
       final docs = await getApplicationDocumentsDirectory();
       final managedDir = p.normalize(p.join(docs.path, 'm3u'));
       final normalizedTarget = p.normalize(filePath);
@@ -292,14 +344,21 @@ class PlaylistRepository {
     return await _fileStorage.loadChannels(playlistId);
   }
 
+  /// 直接在后台 Isolate 读取并反序列化播放列表的 channels 数据
+  Future<List<Channel>?> getPlaylistParsedChannels(int playlistId) async {
+    return await _fileStorage.loadParsedChannels(playlistId);
+  }
+
   /// 保存播放列表的channels数据（到文件存储）
   Future<void> savePlaylistChannels(int playlistId, String channelsJson) async {
     await _fileStorage.saveChannels(playlistId, channelsJson);
   }
 
   Future<Uint8List> _downloadBytes(Uri uri) async {
-    final httpClient = HttpClient();
-    httpClient.connectionTimeout = const Duration(seconds: 30);
+    final httpClient = HttpClient()
+      ..autoUncompress = true
+      ..connectionTimeout = const Duration(seconds: 15)
+      ..idleTimeout = const Duration(seconds: 15);
     // 企业内网证书处理（Zscaler等代理证书）
     httpClient.badCertificateCallback =
         (X509Certificate cert, String host, int port) => true;
@@ -310,15 +369,20 @@ class PlaylistRepository {
     }
 
     try {
-      final request = await httpClient.getUrl(uri);
-      final response = await request.close();
+      final request = await httpClient
+          .getUrl(uri)
+          .timeout(const Duration(seconds: 15));
+      request.headers.set(HttpHeaders.userAgentHeader, 'XPlayer/2.8.2');
+      final response = await request.close().timeout(
+        const Duration(seconds: 25),
+      );
       if (response.statusCode != HttpStatus.ok) {
         throw Exception(
           'Failed to load resource (${uri.host}), status code: ${response.statusCode}',
         );
       }
       final builder = BytesBuilder(copy: false);
-      await for (final chunk in response) {
+      await for (final chunk in response.timeout(const Duration(seconds: 25))) {
         builder.add(chunk);
       }
       return builder.takeBytes();
@@ -333,8 +397,9 @@ class PlaylistRepository {
     if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
       return _downloadBytes(uri);
     }
-    final filePath =
-        (uri != null && uri.scheme == 'file') ? uri.toFilePath() : trimmed;
+    final filePath = (uri != null && uri.scheme == 'file')
+        ? uri.toFilePath()
+        : trimmed;
     final file = File(filePath);
     if (!await file.exists()) {
       throw Exception('Local file not found: $filePath');
@@ -428,5 +493,43 @@ class PlaylistRepository {
 
     final results = await Future.wait(futures);
     return results.expand((element) => element).toList();
+  }
+
+  /// 从本地磁盘缓存快速恢复上次解析的 EPG 节目单，避免冷启动等待大型 XMLTV 下载。
+  Future<List<Programme>> loadCachedProgrammes() async {
+    try {
+      final file = await _fileStorage.getEpgCacheFile();
+      if (!await file.exists()) return const [];
+      final stat = await file.stat();
+      if (stat.size <= 0) return const [];
+      final cutoffMs = DateTime.now()
+          .subtract(const Duration(hours: 24))
+          .millisecondsSinceEpoch;
+      final filePath = file.path;
+      if (stat.size < 16384) {
+        return _readAndParseEpgCacheSync(filePath, cutoffMs);
+      }
+      return await Isolate.run(
+        () => _readAndParseEpgCacheSync(filePath, cutoffMs),
+      );
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// 将最新 EPG 节目单裁剪掉 24 小时前已结束条目后持久化到本地缓存。
+  Future<void> saveCachedProgrammes(List<Programme> programmes) async {
+    try {
+      final cutoffMs = DateTime.now()
+          .subtract(const Duration(hours: 24))
+          .millisecondsSinceEpoch;
+      final pruned = programmes
+          .where((p) => p.stop.millisecondsSinceEpoch >= cutoffMs)
+          .toList(growable: false);
+      final encoded = pruned.length > 200
+          ? await Isolate.run(() => _encodeEpgCacheSync(pruned))
+          : _encodeEpgCacheSync(pruned);
+      await _fileStorage.saveEpgCache(encoded);
+    } catch (_) {}
   }
 }

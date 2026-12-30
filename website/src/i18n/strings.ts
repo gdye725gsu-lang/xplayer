@@ -1,7 +1,7 @@
 // 站点文案(中英)。页面只取字符串渲染,改文案改这里即可。
 export type Locale = 'en' | 'zh';
 
-const REPO = 'https://github.com/TNT-Likely/xplayer';
+const REPO = 'https://github.com/gdye725gsu-lang/xplayer';
 const RELEASES = `${REPO}/releases/latest`;
 const APPSTORE = 'https://apps.apple.com/app/id6783271337';
 const LAST_UPDATED = '2026-07-14';
@@ -114,7 +114,7 @@ const en = {
       h: 'Contact us',
       p: 'Have a question or need help? Email us directly — we usually reply within a day or two. You can also open a GitHub issue.',
       email: 'sunxiaoyes@outlook.com',
-      github: 'https://github.com/TNT-Likely/xplayer/issues',
+      github: 'https://github.com/gdye725gsu-lang/xplayer/issues',
       githubLabel: 'GitHub issues',
     },
   },
@@ -235,7 +235,7 @@ const zh: typeof en = {
       h: '联系我们',
       p: '有问题或需要帮助?可直接发邮件给我们,通常 1~2 天内回复;也可以在 GitHub 提 issue。',
       email: 'sunxiaoyes@outlook.com',
-      github: 'https://github.com/TNT-Likely/xplayer/issues',
+      github: 'https://github.com/gdye725gsu-lang/xplayer/issues',
       githubLabel: 'GitHub issues',
     },
   },

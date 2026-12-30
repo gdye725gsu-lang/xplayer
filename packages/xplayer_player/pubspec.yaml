@@ -1,9 +1,9 @@
 name: xplayer_player
 description: Cross-platform Flutter playback with complete native decoders, live source handling, bounded fallback policy and audio session coordination.
 version: 0.1.0-beta.1
-repository: https://github.com/TNT-Likely/xplayer/tree/main/packages/xplayer_player
-homepage: https://github.com/TNT-Likely/xplayer
-issue_tracker: https://github.com/TNT-Likely/xplayer/issues
+repository: https://github.com/gdye725gsu-lang/xplayer/tree/main/packages/xplayer_player
+homepage: https://github.com/gdye725gsu-lang/xplayer
+issue_tracker: https://github.com/gdye725gsu-lang/xplayer/issues
 publish_to: https://pub.dev
 resolution: workspace
 

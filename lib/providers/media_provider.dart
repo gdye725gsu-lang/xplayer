@@ -71,6 +71,26 @@ class MediaProvider with ChangeNotifier {
 
   AppLocalizations? _localizations;
 
+  // ---- 播放列表频道内存 LRU 缓存（最多保留最近 4 个播放列表，实现 0ms 秒切） ----
+  static const int _kMaxInMemoryPlaylistCache = 4;
+  final Map<int, List<Channel>> _playlistChannelsCache = <int, List<Channel>>{};
+
+  List<Channel>? _getPlaylistChannelsCache(int playlistId) {
+    final cached = _playlistChannelsCache.remove(playlistId);
+    if (cached != null) {
+      _playlistChannelsCache[playlistId] = cached;
+    }
+    return cached;
+  }
+
+  void _putPlaylistChannelsCache(int playlistId, List<Channel> list) {
+    _playlistChannelsCache.remove(playlistId);
+    while (_playlistChannelsCache.length >= _kMaxInMemoryPlaylistCache) {
+      _playlistChannelsCache.remove(_playlistChannelsCache.keys.first);
+    }
+    _playlistChannelsCache[playlistId] = list;
+  }
+
   // ---- 派生缓存 ----
   List<Channel>? _mergedChannelsSource;
   List<Channel>? _mergedChannelsCache;
@@ -146,16 +166,18 @@ class MediaProvider with ChangeNotifier {
       return _filteredChannelsCache!;
     }
 
-    var list =
-        filterChannels(current, query: _searchQuery, group: _selectedGroup);
+    var list = filterChannels(
+      current,
+      query: _searchQuery,
+      group: _selectedGroup,
+    );
     if (_channelTestResults.isNotEmpty) {
       if (_hideUnplayable) {
         list = list.where((c) {
           final r = _channelTestResults[c.id];
           // 仅隐藏明确失败/超时的;未测与成功的保留
           return r == null ||
-              (r.status != TestStatus.failed &&
-                  r.status != TestStatus.timeout);
+              (r.status != TestStatus.failed && r.status != TestStatus.timeout);
         }).toList();
       }
 
@@ -213,8 +235,7 @@ class MediaProvider with ChangeNotifier {
   int get gridSizeLevel => _gridSizeLevel;
 
   /// 某频道用户记住的源链接(无则返回 null)。
-  String? preferredSourceLink(String channelId) =>
-      _preferredSources[channelId];
+  String? preferredSourceLink(String channelId) => _preferredSources[channelId];
 
   List<Channel> get favoriteChannels => _favoriteChannels;
   List<Programme> get programmes => _programmes;
@@ -227,12 +248,13 @@ class MediaProvider with ChangeNotifier {
 
   /// 按小写频道 ID 索引并按开始时间升序排列的节目单映射。
   Map<String, List<Programme>> get programmesByChannel {
-    if (identical(_programmes, _programmesIndexSource) &&
+    final source = programmes;
+    if (identical(source, _programmesIndexSource) &&
         _programmesByChannelCache != null) {
       return _programmesByChannelCache!;
     }
     final index = <String, List<Programme>>{};
-    for (final p in _programmes) {
+    for (final p in source) {
       final key = p.channel.toLowerCase();
       if (key.isEmpty) continue;
       (index[key] ??= <Programme>[]).add(p);
@@ -240,7 +262,7 @@ class MediaProvider with ChangeNotifier {
     for (final list in index.values) {
       list.sort((a, b) => a.start.compareTo(b.start));
     }
-    _programmesIndexSource = _programmes;
+    _programmesIndexSource = source;
     _programmesByChannelCache = index;
     return index;
   }
@@ -285,8 +307,9 @@ class MediaProvider with ChangeNotifier {
   }
 
   Future<void> addPlaylist(String name, String url) async {
-    final newPlaylist = await _playlistRepository
-        .insertPlaylist(Playlist(name: name, url: url));
+    final newPlaylist = await _playlistRepository.insertPlaylist(
+      Playlist(name: name, url: url),
+    );
     _playlists = [..._playlists, newPlaylist];
     _bumpConfigRevision();
     _notify();
@@ -298,8 +321,9 @@ class MediaProvider with ChangeNotifier {
     for (final p in _playlists) {
       if (p.url == url) return p;
     }
-    final created = await _playlistRepository
-        .insertPlaylist(Playlist(name: name, url: url));
+    final created = await _playlistRepository.insertPlaylist(
+      Playlist(name: name, url: url),
+    );
     _playlists = [..._playlists, created];
     _bumpConfigRevision();
     _notify();
@@ -307,13 +331,15 @@ class MediaProvider with ChangeNotifier {
   }
 
   Future<void> removePlaylist(int id) async {
+    _playlistChannelsCache.remove(id);
     await _playlistRepository.deletePlaylist(id);
     _playlists = _playlists.where((playlist) => playlist.id != id).toList();
     _bumpConfigRevision();
 
     if (_currentPlaylistId == id) {
-      final fallbackId =
-          _playlists.isNotEmpty ? (_playlists.first.id ?? -1) : -1;
+      final fallbackId = _playlists.isNotEmpty
+          ? (_playlists.first.id ?? -1)
+          : -1;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('lastSelectedPlaylistId', fallbackId.toString());
       await updateCurrentPlaylist(fallbackId);
@@ -323,8 +349,13 @@ class MediaProvider with ChangeNotifier {
   }
 
   Future<void> updatePlaylist(Playlist playlist) async {
-    await _playlistRepository.updatePlaylist(playlist);
     final idx = _playlists.indexWhere((p) => p.id == playlist.id);
+    if (idx >= 0 &&
+        playlist.id != null &&
+        _playlists[idx].url != playlist.url) {
+      _playlistChannelsCache.remove(playlist.id);
+    }
+    await _playlistRepository.updatePlaylist(playlist);
     if (idx >= 0) {
       final updated = [..._playlists];
       updated[idx] = playlist;
@@ -376,6 +407,23 @@ class MediaProvider with ChangeNotifier {
     if (_selectedGroup == group) return;
     _selectedGroup = group;
     _notify();
+  }
+
+  void _applyStartupPrefsSync(SharedPreferences prefs) {
+    _gridSizeLevel = (prefs.getInt('grid_size_level') ?? 2).clamp(0, 4);
+    final rawSources = prefs.getString('preferred_sources');
+    if (rawSources != null && rawSources.isNotEmpty) {
+      try {
+        final map = jsonDecode(rawSources) as Map<String, dynamic>;
+        _preferredSources = map.map((k, v) => MapEntry(k, v.toString()));
+      } catch (_) {}
+    }
+    _hideUnplayable = prefs.getBool('hide_unplayable') ?? false;
+    final legacy = prefs.getBool('auto_refresh_on_launch');
+    _autoRefreshChannels =
+        prefs.getBool('auto_refresh_channels') ?? legacy ?? true;
+    _autoRefreshProgrammes =
+        prefs.getBool('auto_refresh_programmes') ?? legacy ?? true;
   }
 
   /// 读取持久化的显示大小档位。
@@ -431,8 +479,9 @@ class MediaProvider with ChangeNotifier {
   }
 
   /// 读取「启动时自动更新」开关(默认开)。
-  Future<void> loadAutoRefreshOnLaunch(
-      [SharedPreferences? existingPrefs]) async {
+  Future<void> loadAutoRefreshOnLaunch([
+    SharedPreferences? existingPrefs,
+  ]) async {
     final prefs = existingPrefs ?? await SharedPreferences.getInstance();
     // 兼容旧版单一开关:新键缺失时回退旧键,旧键也无则默认开。
     final legacy = prefs.getBool('auto_refresh_on_launch');
@@ -464,23 +513,26 @@ class MediaProvider with ChangeNotifier {
     _selectedGroup = null;
   }
 
-  Future<void> loadLastSelectedPlaylistId(
-      [SharedPreferences? existingPrefs]) async {
-    final prefs = existingPrefs ?? await SharedPreferences.getInstance();
+  Future<int> _resolveInitialPlaylistId(SharedPreferences prefs) async {
     final lastId = prefs.getString('lastSelectedPlaylistId');
     final parsed = lastId != null ? int.tryParse(lastId) : null;
-
-    int targetId;
     if (parsed != null &&
         (parsed == -1 || _playlists.any((p) => p.id == parsed))) {
-      targetId = parsed;
-    } else if (_playlists.isNotEmpty && _playlists.first.id != null) {
-      targetId = _playlists.first.id!;
-      await prefs.setString('lastSelectedPlaylistId', targetId.toString());
-    } else {
-      targetId = -1;
+      return parsed;
     }
+    if (_playlists.isNotEmpty && _playlists.first.id != null) {
+      final firstId = _playlists.first.id!;
+      await prefs.setString('lastSelectedPlaylistId', firstId.toString());
+      return firstId;
+    }
+    return -1;
+  }
 
+  Future<void> loadLastSelectedPlaylistId([
+    SharedPreferences? existingPrefs,
+  ]) async {
+    final prefs = existingPrefs ?? await SharedPreferences.getInstance();
+    final targetId = await _resolveInitialPlaylistId(prefs);
     await updateCurrentPlaylist(targetId);
   }
 
@@ -488,32 +540,33 @@ class MediaProvider with ChangeNotifier {
   Future<void> initializeApp() async {
     try {
       _isInitializing = true;
-      _notify();
 
-      final prefs = await SharedPreferences.getInstance();
+      // 并行读取 SharedPreferences 与三张本地数据库表（播放列表 / 收藏 / 最近播放）
+      late SharedPreferences prefs;
+      late List<Playlist> storePlaylists;
+      late List<Channel> storeFavorites;
+      late List<Channel> storeRecent;
+      await Future.wait([
+        SharedPreferences.getInstance().then((v) => prefs = v),
+        _playlistRepository.getAllPlaylists().then((v) => storePlaylists = v),
+        _favoritesRepository.getAllFavorites().then((v) => storeFavorites = v),
+        _recentRepository.getRecent().then((v) => storeRecent = v),
+      ]);
 
-      // 加载播放列表
-      await fetchPlaylists();
-
-      // 加载本地偏好设置(共享同一个 SharedPreferences 实例)
-      await loadGridSizeLevel(prefs);
-      await loadPreferredSources(prefs);
-      await loadHideUnplayable(prefs);
+      _playlists = [...storePlaylists];
+      _applyStartupPrefsSync(prefs);
+      _setFavoriteChannels(storeFavorites);
+      _recentChannels = storeRecent;
 
       // 首启无任何源时,自动添加并选中默认预置源(iptv-org 中国;运行时拉取)
       await _maybeSeedDefaultPreset(prefs);
 
-      // 加载「启动时自动更新」偏好
-      await loadAutoRefreshOnLaunch(prefs);
-
-      // 加载收藏频道与最近播放
-      await Future.wait([
-        fetchFavoriteChannels(),
-        loadRecent(),
-      ]);
-
-      // 加载上次选择的播放列表(频道走缓存优先,启动快;不在此处阻塞联网)
-      await loadLastSelectedPlaylistId(prefs);
+      // 定位上次选中的播放列表并从本地缓存快速加载频道（后台 Isolate 反序列化，不阻塞联网）
+      final targetId = await _resolveInitialPlaylistId(prefs);
+      _resetFilters();
+      _currentPlaylistId = targetId;
+      _currentPlaylistFavoritesCache = null;
+      await fetchChannels(notify: false);
     } catch (e) {
       debugPrint('[MediaProvider] 初始化失败: $e');
     } finally {
@@ -521,11 +574,22 @@ class MediaProvider with ChangeNotifier {
       _notify();
     }
 
+    // 立即从本地磁盘缓存异步恢复上次的 EPG 节目单，无需等待全量 XMLTV 联网下载
+    unawaited(_hydrateCachedProgrammesInBackground());
+
     // 进入首页后,若开启「启动时自动更新」,后台静默刷新频道 + 节目单,
     // 不阻塞进入(修复每次启动都卡在联网更新导致很慢的问题)。
     if (_autoRefreshChannels || _autoRefreshProgrammes) {
-      _refreshOnLaunchInBackground();
+      unawaited(_refreshOnLaunchInBackground());
     }
+  }
+
+  Future<void> _hydrateCachedProgrammesInBackground() async {
+    if (_programmes.isNotEmpty) return;
+    final cached = await _playlistRepository.loadCachedProgrammes();
+    if (_disposed || _programmes.isNotEmpty || cached.isEmpty) return;
+    _programmes = cached;
+    _notify();
   }
 
   /// 启动后台静默刷新:按各自开关执行;失败不打扰(已有本地缓存兜底)。
@@ -546,8 +610,9 @@ class MediaProvider with ChangeNotifier {
 
   /// 首启无源时,自动添加并选中默认预置源(运行时拉取,不打包快照)。
   /// 用 shared_preferences 标记,用户删光源后不会被重新种入。
-  Future<void> _maybeSeedDefaultPreset(
-      [SharedPreferences? existingPrefs]) async {
+  Future<void> _maybeSeedDefaultPreset([
+    SharedPreferences? existingPrefs,
+  ]) async {
     if (kStoreBuild) return; // 商店包(App Store / Play)不内置默认源
     if (_playlists.isNotEmpty) return;
     final prefs = existingPrefs ?? await SharedPreferences.getInstance();
@@ -678,8 +743,12 @@ class MediaProvider with ChangeNotifier {
         .where((p) => p.id == id)
         .map((p) => p.epgUrl)
         .firstOrNull;
-    final updatedM3u =
-        await _playlistRepository.updatePlaylistWithM3uById(id, url);
+    final updatedM3u = await _playlistRepository.updatePlaylistWithM3uById(
+      id,
+      url,
+    );
+    final parsedChannels = updatedM3u.toChannels();
+    _putPlaylistChannelsCache(id, parsedChannels);
     final latestPlaylists = await _playlistRepository.getAllPlaylists();
     _playlists = [...latestPlaylists];
     final latestEpg = _playlists
@@ -690,26 +759,36 @@ class MediaProvider with ChangeNotifier {
       _bumpConfigRevision();
     }
     if (id == _currentPlaylistId) {
-      _channels = updatedM3u.toChannels();
+      _channels = parsedChannels;
     }
     _notify();
   }
 
   Future<void> refreshProgrammes() async {
     final all = await _playlistRepository.fetchAllPlaylistsProgrammes();
+    final hasConfiguredEpg = _playlists.any(
+      (p) => (p.epgUrl ?? '').trim().isNotEmpty,
+    );
+    if (all.isEmpty && hasConfiguredEpg && _programmes.isNotEmpty) {
+      return;
+    }
     // 去重:多个播放列表共用同一 EPG、或 EPG 内重复条目,会让同一节目出现多次
     // (频道列表弹窗/节目单里看到内容重复两遍)。按 频道+起止+标题 去重。
     final seen = <String>{};
     _programmes = all.where((p) {
-      final key = '${p.channel}|${p.start.millisecondsSinceEpoch}'
+      final key =
+          '${p.channel}|${p.start.millisecondsSinceEpoch}'
           '|${p.stop.millisecondsSinceEpoch}|${p.title}';
       return seen.add(key);
     }).toList();
     _notify();
+    if (_programmes.isNotEmpty) {
+      unawaited(_playlistRepository.saveCachedProgrammes(_programmes));
+    }
   }
 
   /// 加载当前播放列表的频道。
-  /// - 默认「缓存优先」:有本地缓存就直接用,不联网(启动/切换都很快);
+  /// - 默认「内存 LRU → 本地文件缓存」优先:不联网(启动/切换都极快);
   /// - [forceRefresh]=true 才联网重拉并写回缓存(手动刷新 / 后台自动更新);
   /// - [silent]=true 时联网失败不弹 toast(后台刷新用);
   /// - [rethrowOnError]=true 时在回退本地缓存后向上抛出异常,便于调用方准确提示失败。
@@ -717,48 +796,65 @@ class MediaProvider with ChangeNotifier {
     bool forceRefresh = false,
     bool silent = false,
     bool rethrowOnError = false,
+    bool notify = true,
   }) async {
     final token = ++_channelsLoadToken;
     final targetPlaylistId = _currentPlaylistId;
 
     if (targetPlaylistId == -1) {
       _channels = _favoriteChannels;
-      _notify();
+      if (notify) _notify();
       return;
     }
 
-    final playlist =
-        await _playlistRepository.getPlaylistById(targetPlaylistId);
-    if (token != _channelsLoadToken) return;
-    if (playlist == null) {
-      _channels = [];
-      _notify();
-      return;
-    }
-
-    // 缓存优先:避免每次启动/切换都联网重拉(慢)
+    // 1. 内存 LRU 命中:0ms 同步秒切播放列表
     if (!forceRefresh) {
-      final cached =
-          await _playlistRepository.getPlaylistChannels(targetPlaylistId);
-      if (token != _channelsLoadToken) return;
-      if (cached != null && cached.isNotEmpty) {
-        final parsed = await parseChannelsAsync(cached);
-        if (token != _channelsLoadToken) return;
-        _channels = parsed;
-        _notify();
+      final memCached = _getPlaylistChannelsCache(targetPlaylistId);
+      if (memCached != null && memCached.isNotEmpty) {
+        _channels = memCached;
+        if (notify) _notify();
         return;
       }
     }
 
-    // 强制刷新,或本地无缓存:联网拉取并写回缓存
+    // 优先复用内存中已加载的播放列表元数据,避免冗余 SQLite 查询
+    Playlist? playlist = _playlists
+        .where((p) => p.id == targetPlaylistId)
+        .firstOrNull;
+    playlist ??= await _playlistRepository.getPlaylistById(targetPlaylistId);
+    if (token != _channelsLoadToken) return;
+    if (playlist == null) {
+      _channels = [];
+      if (notify) _notify();
+      return;
+    }
+
+    // 2. 磁盘缓存命中:后台 Isolate 直接流式解码 UTF-8 JSON 文件,避免主线程大字符串拷贝
+    if (!forceRefresh) {
+      final diskParsed = await _playlistRepository.getPlaylistParsedChannels(
+        targetPlaylistId,
+      );
+      if (token != _channelsLoadToken) return;
+      if (diskParsed != null && diskParsed.isNotEmpty) {
+        _putPlaylistChannelsCache(targetPlaylistId, diskParsed);
+        _channels = diskParsed;
+        if (notify) _notify();
+        return;
+      }
+    }
+
+    // 3. 强制刷新,或本地无缓存:联网拉取并写回缓存
     try {
       final updatedChannels = await _playlistRepository
           .updatePlaylistWithM3uById(targetPlaylistId, playlist.url);
       if (token != _channelsLoadToken) return;
-      _channels = updatedChannels.toChannels();
+      final parsed = updatedChannels.toChannels();
+      _putPlaylistChannelsCache(targetPlaylistId, parsed);
+      _channels = parsed;
       // 同步内存中的 epgUrl(若 M3U 头自动解析出 x-tvg-url)
-      final refreshed =
-          await _playlistRepository.getPlaylistById(targetPlaylistId);
+      final refreshed = await _playlistRepository.getPlaylistById(
+        targetPlaylistId,
+      );
       if (token == _channelsLoadToken && refreshed != null) {
         final idx = _playlists.indexWhere((p) => p.id == targetPlaylistId);
         if (idx >= 0 && _playlists[idx].epgUrl != refreshed.epgUrl) {
@@ -771,27 +867,26 @@ class MediaProvider with ChangeNotifier {
     } catch (error) {
       if (token != _channelsLoadToken) return;
       if (!silent) showToast(error.toString());
-      // Fallback: 从文件存储读取已保存的 channels
-      final channelsJson =
-          await _playlistRepository.getPlaylistChannels(targetPlaylistId);
+      // Fallback: 优先复用内存缓存,否则从磁盘缓存恢复
+      final fallback =
+          _getPlaylistChannelsCache(targetPlaylistId) ??
+          await _playlistRepository.getPlaylistParsedChannels(targetPlaylistId);
       if (token != _channelsLoadToken) return;
-      _channels = channelsJson != null && channelsJson.isNotEmpty
-          ? await parseChannelsAsync(channelsJson)
-          : [];
-      if (token != _channelsLoadToken) return;
-      _notify();
+      if (fallback != null && fallback.isNotEmpty) {
+        _putPlaylistChannelsCache(targetPlaylistId, fallback);
+        _channels = fallback;
+      } else {
+        _channels = [];
+      }
+      if (notify) _notify();
       if (rethrowOnError) rethrow;
       return;
     }
-    _notify();
+    if (notify) _notify();
   }
 
   Future<void> refreshChannels() async {
-    await fetchChannels(
-      forceRefresh: true,
-      silent: true,
-      rethrowOnError: true,
-    );
+    await fetchChannels(forceRefresh: true, silent: true, rethrowOnError: true);
   }
 
   Future<bool> isFavorite(Channel channel) async {

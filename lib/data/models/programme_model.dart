@@ -44,4 +44,29 @@ class Programme {
     }
     return PlaylistUtil.parseCustomDateTime(dateTimeString);
   }
+
+  Map<String, dynamic> toJson() => {
+    'c': channel,
+    's': start.millisecondsSinceEpoch,
+    'e': stop.millisecondsSinceEpoch,
+    't': title,
+  };
+
+  static Programme? tryFromJson(Map<String, dynamic> json) {
+    final channel = (json['c'] as String?)?.trim() ?? '';
+    final startMs = (json['s'] as num?)?.toInt();
+    final stopMs = (json['e'] as num?)?.toInt();
+    if (channel.isEmpty ||
+        startMs == null ||
+        stopMs == null ||
+        stopMs <= startMs) {
+      return null;
+    }
+    return Programme(
+      channel: channel,
+      start: DateTime.fromMillisecondsSinceEpoch(startMs),
+      stop: DateTime.fromMillisecondsSinceEpoch(stopMs),
+      title: json['t']?.toString() ?? '',
+    );
+  }
 }

@@ -21,7 +21,6 @@ import 'package:xplayer/presentation/widgets/recent_played_widget.dart';
 import 'package:xplayer/presentation/screens/log_center_screen.dart';
 import 'package:xplayer/utils/logger_util.dart';
 import 'package:xplayer/utils/player_settings.dart';
-import 'package:xplayer/services/update_service.dart';
 import 'package:xplayer/shared/components/x_base_button.dart';
 import 'package:xplayer/presentation/widgets/bg_wrapper.dart';
 import 'package:xplayer/presentation/widgets/channel_list_widget.dart';
@@ -75,7 +74,9 @@ class _HomeScreenState extends State<HomeScreen> {
       try {
         await globalProvider.loadDeviceInfo();
         if (!mounted || globalProvider.isMobile) return;
-        await context.read<RemoteProvider>().startServer(serviceName: 'XPlayer TV');
+        await context.read<RemoteProvider>().startServer(
+          serviceName: 'XPlayer TV',
+        );
       } catch (_) {}
     });
   }
@@ -195,39 +196,24 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _showPresetSources(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (_) => const PresetSourceDialog(),
-    );
+    showDialog(context: context, builder: (_) => const PresetSourceDialog());
   }
 
   void _showSearchDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (_) => const ChannelSearchDialog(),
-    );
+    showDialog(context: context, builder: (_) => const ChannelSearchDialog());
   }
 
   void _showGroupDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (_) => const ChannelGroupDialog(),
-    );
+    showDialog(context: context, builder: (_) => const ChannelGroupDialog());
   }
 
   /// 「启动时自动更新」弹窗:分别开关 刷新频道 / 刷新节目单。
   void _showAutoRefreshDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (_) => const AutoRefreshDialog(),
-    );
+    showDialog(context: context, builder: (_) => const AutoRefreshDialog());
   }
 
   void _showSizeDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (_) => const ChannelSizeDialog(),
-    );
+    showDialog(context: context, builder: (_) => const ChannelSizeDialog());
   }
 
   /// 右上角筛选入口图标;[active] 为 true 时右上角叠加一个选中红点。
@@ -260,7 +246,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 color: AppTokens.brand,
                 shape: BoxShape.circle,
                 border: Border.all(
-                    color: Colors.black.withOpacity(0.45), width: 1),
+                  color: Colors.black.withOpacity(0.45),
+                  width: 1,
+                ),
               ),
             ),
           ),
@@ -312,10 +300,14 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTokens.surfacePanel,
-        title: Text(l.exitAppTitle,
-            style: const TextStyle(color: AppTokens.textPrimary)),
-        content: Text(l.exitAppMessage,
-            style: const TextStyle(color: AppTokens.textSecondary)),
+        title: Text(
+          l.exitAppTitle,
+          style: const TextStyle(color: AppTokens.textPrimary),
+        ),
+        content: Text(
+          l.exitAppMessage,
+          style: const TextStyle(color: AppTokens.textSecondary),
+        ),
         actions: [
           XTextButton(
             text: l.cancel,
@@ -334,16 +326,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// 抽屉分组标题。
   Widget _drawerSectionHeader(String title) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-        child: Text(
-          title.toUpperCase(),
-          style: const TextStyle(
-              color: Colors.white38,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.0),
-        ),
-      );
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+    child: Text(
+      title.toUpperCase(),
+      style: const TextStyle(
+        color: Colors.white38,
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 1.0,
+      ),
+    ),
+  );
 
   /// 菜单键:若有小窗续播,回到该频道全屏(复用小窗后端,不重连)。
   /// TV 遥控器够不到悬浮小窗(浮层在路由焦点域之外),用菜单键作为"回到在播"入口;
@@ -355,9 +348,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final favs = mini.favorites;
     if (ch == null) return;
     mini.take();
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => PlayerScreen(channel: ch, favoriteChannels: favs),
-    ));
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PlayerScreen(channel: ch, favoriteChannels: favs),
+      ),
+    );
   }
 
   @override
@@ -399,7 +394,9 @@ class _HomeScreenState extends State<HomeScreen> {
         appBar: AppBar(
           leading: XIconButton(
             icon: Icons.menu,
-            tooltipMessage: MaterialLocalizations.of(context).openAppDrawerTooltip,
+            tooltipMessage: MaterialLocalizations.of(
+              context,
+            ).openAppDrawerTooltip,
             hoverBgOnly: true,
             onPressed: () {
               _scaffoldKey.currentState?.openDrawer();
@@ -468,10 +465,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: Icons.playlist_remove,
                         tooltip: localizations.hideUnplayable,
                         active: hideUnplayable,
-                        onPressed: () =>
-                            context.read<MediaProvider>().setHideUnplayable(
-                              !hideUnplayable,
-                            ),
+                        onPressed: () => context
+                            .read<MediaProvider>()
+                            .setHideUnplayable(!hideUnplayable),
                       ),
                   ],
                 );
@@ -562,19 +558,41 @@ class _HomeScreenState extends State<HomeScreen> {
                 const Divider(color: Colors.white24, height: 1),
                 if (isAppleMembershipBuild)
                   ListTile(
-                    leading: Icon(Icons.workspace_premium_outlined, color: AppTokens.brand),
-                    title: const Text('XPlayer Pro', style: TextStyle(color: Colors.white)),
+                    leading: Icon(
+                      Icons.workspace_premium_outlined,
+                      color: AppTokens.brand,
+                    ),
+                    title: const Text(
+                      'XPlayer Pro',
+                      style: TextStyle(color: Colors.white),
+                    ),
                     onTap: () {
                       Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const ProMembershipScreen()));
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ProMembershipScreen(),
+                        ),
+                      );
                     },
                   ),
                 ListTile(
-                  leading: const Icon(Icons.video_library_outlined, color: Colors.white),
-                  title: Text(localizations.proStudio, style: const TextStyle(color: Colors.white)),
+                  leading: const Icon(
+                    Icons.video_library_outlined,
+                    color: Colors.white,
+                  ),
+                  title: Text(
+                    localizations.proStudio,
+                    style: const TextStyle(color: Colors.white),
+                  ),
                   onTap: () {
                     Navigator.pop(context);
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const GuideStudioScreen()));
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const GuideStudioScreen(),
+                      ),
+                    );
                   },
                 ),
                 _drawerSectionHeader(localizations.drawerSecSync),
@@ -698,21 +716,21 @@ class _HomeScreenState extends State<HomeScreen> {
                                 },
                               )
                               .toList(),
-                          onOptionSelected: (
-                            Map<String, dynamic> selectedOption,
-                          ) async {
-                            final id = selectedOption['value'];
-                            if (id != '-1') {
-                              showToast(localizations.updatingChannels);
-                            }
+                          onOptionSelected:
+                              (Map<String, dynamic> selectedOption) async {
+                                final id = selectedOption['value'];
+                                if (id != '-1') {
+                                  showToast(localizations.updatingChannels);
+                                }
 
-                            final prefs = await SharedPreferences.getInstance();
-                            prefs.setString('lastSelectedPlaylistId', id);
+                                final prefs =
+                                    await SharedPreferences.getInstance();
+                                prefs.setString('lastSelectedPlaylistId', id);
 
-                            await mediaProvider.updateCurrentPlaylist(
-                              int.parse(id),
-                            );
-                          },
+                                await mediaProvider.updateCurrentPlaylist(
+                                  int.parse(id),
+                                );
+                              },
                           currentId: mediaProvider.currentPlaylistId.toString(),
                           title: localizations.selectPlaylist,
                         );
@@ -774,8 +792,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 XBaseButton(
                   child: animeContainer(
                     ListTile(
-                      leading: const Icon(Icons.calendar_view_day,
-                          color: Colors.white),
+                      leading: const Icon(
+                        Icons.calendar_view_day,
+                        color: Colors.white,
+                      ),
                       title: Text(
                         localizations.epg,
                         style: const TextStyle(color: Colors.white),
@@ -820,22 +840,24 @@ class _HomeScreenState extends State<HomeScreen> {
                   },
                 ),
                 if (!widget.storeBuild)
-                XBaseButton(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    _showPresetSources(context);
-                  },
-                  child: animeContainer(
-                    ListTile(
-                      leading:
-                          const Icon(Icons.recommend, color: Colors.white),
-                      title: Text(
-                        localizations.recommendedSources,
-                        style: const TextStyle(color: Colors.white),
+                  XBaseButton(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      _showPresetSources(context);
+                    },
+                    child: animeContainer(
+                      ListTile(
+                        leading: const Icon(
+                          Icons.recommend,
+                          color: Colors.white,
+                        ),
+                        title: Text(
+                          localizations.recommendedSources,
+                          style: const TextStyle(color: Colors.white),
+                        ),
                       ),
                     ),
                   ),
-                ),
                 XBaseButton(
                   onPressed: () {
                     Navigator.of(context).pop();
@@ -843,8 +865,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   },
                   child: animeContainer(
                     ListTile(
-                      leading:
-                          const Icon(Icons.autorenew, color: Colors.white),
+                      leading: const Icon(Icons.autorenew, color: Colors.white),
                       title: Text(
                         localizations.autoRefreshOnLaunch,
                         style: const TextStyle(color: Colors.white),
@@ -868,7 +889,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       subtitle: Text(
                         localizations.renderModeHint,
                         style: const TextStyle(
-                            color: Colors.white54, fontSize: 11),
+                          color: Colors.white54,
+                          fontSize: 11,
+                        ),
                       ),
                       trailing: Switch(
                         value: surface,
@@ -891,7 +914,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? localizations.playerEngineNative
                             : localizations.playerEngineVideoPlayer,
                         style: const TextStyle(
-                            color: Colors.white54, fontSize: 11),
+                          color: Colors.white54,
+                          fontSize: 11,
+                        ),
                       ),
                       trailing: Switch(
                         value: on,
@@ -932,14 +957,20 @@ class _HomeScreenState extends State<HomeScreen> {
                       return ValueListenableBuilder<bool>(
                         valueListenable: pipOnLeave,
                         builder: (_, on, __) => ListTile(
-                          leading: const Icon(Icons.picture_in_picture,
-                              color: Colors.white),
-                          title: Text(localizations.pipOnLeave,
-                              style: const TextStyle(color: Colors.white)),
+                          leading: const Icon(
+                            Icons.picture_in_picture,
+                            color: Colors.white,
+                          ),
+                          title: Text(
+                            localizations.pipOnLeave,
+                            style: const TextStyle(color: Colors.white),
+                          ),
                           subtitle: Text(
                             localizations.pipOnLeaveHint,
                             style: const TextStyle(
-                                color: Colors.white54, fontSize: 11),
+                              color: Colors.white54,
+                              fontSize: 11,
+                            ),
                           ),
                           trailing: Switch(
                             value: on,
@@ -953,8 +984,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 XBaseButton(
                   child: animeContainer(
                     ListTile(
-                      leading: const Icon(Icons.photo_size_select_large,
-                          color: Colors.white),
+                      leading: const Icon(
+                        Icons.photo_size_select_large,
+                        color: Colors.white,
+                      ),
                       title: Text(
                         localizations.itemSize,
                         style: const TextStyle(color: Colors.white),
@@ -972,8 +1005,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   builder: (_, color, __) => XBaseButton(
                     child: animeContainer(
                       ListTile(
-                        leading:
-                            const Icon(Icons.palette, color: Colors.white),
+                        leading: const Icon(Icons.palette, color: Colors.white),
                         title: Text(
                           localizations.themeColor,
                           style: const TextStyle(color: Colors.white),
@@ -1002,8 +1034,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   valueListenable: showRecentModule,
                   builder: (_, on, __) => ListTile(
                     leading: const Icon(Icons.history, color: Colors.white),
-                    title: Text(localizations.showRecentOnHome,
-                        style: const TextStyle(color: Colors.white)),
+                    title: Text(
+                      localizations.showRecentOnHome,
+                      style: const TextStyle(color: Colors.white),
+                    ),
                     trailing: Switch(
                       value: on,
                       onChanged: (v) => setShowRecentModule(v),
@@ -1015,8 +1049,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   valueListenable: showFavoritesRow,
                   builder: (_, on, __) => ListTile(
                     leading: const Icon(Icons.favorite, color: Colors.white),
-                    title: Text(localizations.showFavoritesOnHome,
-                        style: const TextStyle(color: Colors.white)),
+                    title: Text(
+                      localizations.showFavoritesOnHome,
+                      style: const TextStyle(color: Colors.white),
+                    ),
                     trailing: Switch(
                       value: on,
                       onChanged: (v) => setShowFavoritesRow(v),
@@ -1048,38 +1084,25 @@ class _HomeScreenState extends State<HomeScreen> {
                 XBaseButton(
                   child: animeContainer(
                     ListTile(
-                      leading:
-                          const Icon(Icons.bug_report, color: Colors.white),
-                      title: Text(AppLocalizations.of(context)!.diagLog,
-                          style: const TextStyle(color: Colors.white)),
+                      leading: const Icon(
+                        Icons.bug_report,
+                        color: Colors.white,
+                      ),
+                      title: Text(
+                        AppLocalizations.of(context)!.diagLog,
+                        style: const TextStyle(color: Colors.white),
+                      ),
                     ),
                   ),
                   onPressed: () {
                     Navigator.of(context).pop();
                     Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const LogCenterScreen()),
+                      MaterialPageRoute(
+                        builder: (_) => const LogCenterScreen(),
+                      ),
                     );
                   },
                 ),
-                // 应用商店包(App Store / Mac App Store / Play)不允许应用自更新,
-                // 隐藏「检查更新」入口(Guideline 2.4.5)。侧载包(GitHub)保留。
-                if (!widget.storeBuild)
-                  XBaseButton(
-                    child: animeContainer(
-                      ListTile(
-                        leading: const Icon(Icons.system_update,
-                            color: Colors.white),
-                        title: Text(
-                          localizations.checkUpdate,
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                      ),
-                    ),
-                    onPressed: () async {
-                      Navigator.of(context).pop();
-                      await UpdateService.checkUpdateWithUI(context);
-                    },
-                  ),
                 XBaseButton(
                   onPressed: () {
                     Navigator.of(context).pop();
@@ -1090,8 +1113,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   },
                   child: animeContainer(
                     ListTile(
-                      leading: const Icon(Icons.settings_ethernet,
-                          color: Colors.white),
+                      leading: const Icon(
+                        Icons.settings_ethernet,
+                        color: Colors.white,
+                      ),
                       title: Text(
                         localizations.updateProxy,
                         style: const TextStyle(color: Colors.white),
@@ -1103,8 +1128,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 XBaseButton(
                   child: animeContainer(
                     ListTile(
-                      leading: const FaIcon(FontAwesomeIcons.github,
-                          color: Colors.white),
+                      leading: const FaIcon(
+                        FontAwesomeIcons.github,
+                        color: Colors.white,
+                      ),
                       title: const Text(
                         'Github',
                         style: TextStyle(color: Colors.white),
@@ -1112,17 +1139,21 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   onPressed: () async {
-                    const url = 'https://github.com/TNT-Likely/xplayer';
+                    const url = 'https://github.com/gdye725gsu-lang/xplayer';
                     // TV 无浏览器,launchUrl 无效 → 弹窗显示地址供手机/电脑访问;其余打开浏览器。
-                    final isTV =
-                        Provider.of<GlobalProvider>(context, listen: false).isTV;
+                    final isTV = Provider.of<GlobalProvider>(
+                      context,
+                      listen: false,
+                    ).isTV;
                     if (isTV) {
                       showDialog<void>(
                         context: context,
                         builder: (dialogContext) => AlertDialog(
                           backgroundColor: AppTokens.surfacePanel,
-                          title: const Text('Github',
-                              style: TextStyle(color: AppTokens.textPrimary)),
+                          title: const Text(
+                            'Github',
+                            style: TextStyle(color: AppTokens.textPrimary),
+                          ),
                           content: Column(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.center,
@@ -1130,7 +1161,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               Text(
                                 localizations.githubTvHint,
                                 style: const TextStyle(
-                                    color: AppTokens.textSecondary),
+                                  color: AppTokens.textSecondary,
+                                ),
                               ),
                               const SizedBox(height: 16),
                               // 二维码:手机扫码直达;白底保证暗色弹窗下可识别
@@ -1151,8 +1183,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               const SelectableText(
                                 url,
                                 style: TextStyle(
-                                    color: AppTokens.textPrimary,
-                                    fontWeight: FontWeight.w600),
+                                  color: AppTokens.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ],
                           ),
@@ -1224,11 +1257,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                 showToast(localizations.updatingChannels);
                                 await mediaProvider.refreshChannels();
                                 showToast(
-                                    localizations.channelsUpdatedSuccessfully);
+                                  localizations.channelsUpdatedSuccessfully,
+                                );
                               } catch (e, s) {
                                 Logger.error('刷新频道失败: $e', e, s);
-                                showToast(localizations
-                                    .channelsUpdateFailed(e.toString()));
+                                showToast(
+                                  localizations.channelsUpdateFailed(
+                                    e.toString(),
+                                  ),
+                                );
                               }
                             },
                           ),
@@ -1244,8 +1281,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.search_off,
-                              color: Colors.white, size: 60),
+                          const Icon(
+                            Icons.search_off,
+                            color: Colors.white,
+                            size: 60,
+                          ),
                           Text(
                             localizations.noChannelsFound,
                             style: const TextStyle(color: Colors.white),

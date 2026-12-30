@@ -48,12 +48,17 @@ class PlaylistListWidget extends StatelessWidget {
         return ListTile(
           style: ListTileStyle.drawer,
           title: Text(
-            '${playlistId ?? '-'}: ${playlist.name}',
-            style: const TextStyle(color: Colors.white),
+            playlist.name,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w500,
+            ),
           ),
           subtitle: Text(
             playlist.url,
-            style: TextStyle(color: Colors.white.withOpacity(0.7)),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.68)),
           ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,

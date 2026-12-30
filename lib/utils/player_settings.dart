@@ -97,6 +97,7 @@ Future<void> loadMiniPlayerSetting() async {
     miniPlayerOnExit.value = prefs.getBool(_kMiniOnExitKey) ?? true;
   } catch (_) {}
 }
+
 Future<void> setMiniPlayerOnExit(bool v) async {
   miniPlayerOnExit.value = v;
   try {
@@ -114,10 +115,24 @@ Future<void> loadPipSetting() async {
     pipOnLeave.value = prefs.getBool(_kPipOnLeaveKey) ?? true;
   } catch (_) {}
 }
+
 Future<void> setPipOnLeave(bool v) async {
   pipOnLeave.value = v;
   try {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kPipOnLeaveKey, v);
+  } catch (_) {}
+}
+
+/// 单次批量读取所有播放器与首页启动偏好，减少冷启动阶段重复的平台通道往返。
+Future<void> loadAllStartupSettings([SharedPreferences? existingPrefs]) async {
+  try {
+    final prefs = existingPrefs ?? await SharedPreferences.getInstance();
+    useSurfaceView.value = prefs.getBool(_kRenderKey) ?? false;
+    useNativeEngine.value = prefs.getBool(_kNativeEngineKey) ?? true;
+    showRecentModule.value = prefs.getBool(_kShowRecentKey) ?? true;
+    showFavoritesRow.value = prefs.getBool(_kShowFavRowKey) ?? true;
+    miniPlayerOnExit.value = prefs.getBool(_kMiniOnExitKey) ?? true;
+    pipOnLeave.value = prefs.getBool(_kPipOnLeaveKey) ?? true;
   } catch (_) {}
 }

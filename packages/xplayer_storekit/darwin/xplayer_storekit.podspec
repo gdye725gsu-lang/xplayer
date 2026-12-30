@@ -2,7 +2,7 @@ Pod::Spec.new do |s|
   s.name = 'xplayer_storekit'
   s.version = '1.0.0'
   s.summary = 'StoreKit membership for XPlayer'
-  s.homepage = 'https://github.com/TNT-Likely/xplayer'
+  s.homepage = 'https://github.com/gdye725gsu-lang/xplayer'
   s.license = { :type => 'MIT' }
   s.author = 'XPlayer contributors'
   s.source = { :path => '.' }

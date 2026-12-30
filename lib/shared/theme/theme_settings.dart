@@ -12,9 +12,9 @@ final ValueNotifier<Color> themeColor = ValueNotifier<Color>(AppPalette.green);
 
 const String _kThemeColorKey = 'theme_color';
 
-Future<void> loadThemeColor() async {
+Future<void> loadThemeColor([SharedPreferences? existingPrefs]) async {
   try {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = existingPrefs ?? await SharedPreferences.getInstance();
     final v = prefs.getInt(_kThemeColorKey);
     if (v != null) themeColor.value = Color(v);
   } catch (_) {}

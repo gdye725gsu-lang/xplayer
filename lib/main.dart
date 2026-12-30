@@ -21,6 +21,7 @@ import 'package:xplayer/providers/cast_provider.dart';
 import 'package:xplayer/presentation/widgets/mini_player_overlay.dart';
 import 'package:xplayer/shared/theme/app_theme.dart';
 import 'package:xplayer/shared/theme/theme_settings.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xplayer/services/log_store.dart';
 import 'package:xplayer/services/sync/icloud_sync_controller.dart';
 import 'package:xplayer/utils/player_settings.dart';
@@ -39,78 +40,111 @@ void _winLog(String msg) {
   } catch (_) {}
 }
 
-/// 启动时检测本机对常见视频/音频编码的解码支持(尤其音频 AC-3/E-AC-3/MP2 —— 直播没声音的根因),
-/// 结果写入日志中心 debug 级。仅 Android 有原生探测,其它平台忽略。
+/// 启动后后台检测本机对常见视频/音频编码的解码支持(仅 Android)，
+/// 延迟执行避免阻塞首帧渲染与首页过渡动画。
 Future<void> _probeCodecsAtStartup() async {
+  if (!Platform.isAndroid) return;
   try {
-    final s = await const MethodChannel('diag/logcat')
-        .invokeMethod<String>('getCodecs');
+    final s = await const MethodChannel(
+      'diag/logcat',
+    ).invokeMethod<String>('getCodecs');
     if (s != null && s.trim().isNotEmpty) {
       LogStore.instance.d('codec', '启动·编解码支持检测:\n${s.trim()}');
     }
   } catch (e) {
-    LogStore.instance.d('codec', '编解码支持检测不可用(非 Android?):$e');
+    LogStore.instance.d('codec', '编解码支持检测不可用:$e');
   }
 }
 
 void main() {
-  runZonedGuarded(() {
-    WidgetsFlutterBinding.ensureInitialized();
-    _winLog('binding initialized');
-    loadRenderMode(); // 载入渲染模式偏好(SurfaceView/纹理)
-    loadNativeEngineMode(); // 载入播放引擎偏好(原生/video_player)
-    loadRecentModuleSetting(); // 载入「最近播放」模块显示偏好
-    loadFavoritesRowSetting(); // 载入「收藏」行显示偏好
-    loadMiniPlayerSetting(); // 载入「返回小窗续播」偏好
-    loadPipSetting(); // 载入「回桌面画中画」偏好
-    loadThemeColor(); // 载入用户设定的主题强调色
+  runZonedGuarded(
+    () {
+      WidgetsFlutterBinding.ensureInitialized();
+      _winLog('binding initialized');
+      unawaited(
+        SharedPreferences.getInstance()
+            .then((prefs) async {
+              await Future.wait([
+                loadAllStartupSettings(prefs),
+                loadThemeColor(prefs),
+              ]);
+            })
+            .catchError((_) {}),
+      );
 
-    FlutterError.onError = (FlutterErrorDetails details) {
-      _winLog('FlutterError: ${details.exceptionAsString()}');
-      LogStore.instance
-          .e('flutter', '${details.exceptionAsString()}\n${details.stack}');
-      FlutterError.presentError(details);
-    };
+      FlutterError.onError = (FlutterErrorDetails details) {
+        _winLog('FlutterError: ${details.exceptionAsString()}');
+        LogStore.instance.e(
+          'flutter',
+          '${details.exceptionAsString()}\n${details.stack}',
+        );
+        FlutterError.presentError(details);
+      };
 
-    if (Platform.isWindows || Platform.isLinux) {
-      sqfliteFfiInit();
-      databaseFactory = databaseFactoryFfi;
-      _winLog('sqflite ffi init done');
-    }
+      if (Platform.isWindows || Platform.isLinux) {
+        sqfliteFfiInit();
+        databaseFactory = databaseFactoryFfi;
+        _winLog('sqflite ffi init done');
+      }
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _winLog('first frame built');
-      _probeCodecsAtStartup();
-    });
-
-    _winLog('calling runApp');
-    runApp(MultiProvider(providers: [
-      ChangeNotifierProvider(lazy: false, create: (_) => ProMembership(storeBuild: isAppleMembershipBuild)..start()),
-      ChangeNotifierProvider(create: (_) => MediaProvider()),
-      ChangeNotifierProvider(create: (_) => LocaleProvider()..loadLocale()),
-      ChangeNotifierProxyProvider3<ProMembership, MediaProvider, LocaleProvider, IcloudSyncController>(
-        lazy: false,
-        create: (_) => IcloudSyncController()..start(),
-        update: (_, pro, media, locale, controller) {
-          final c = controller ?? (IcloudSyncController()..start());
-          c.bindProviders(
-            membership: pro,
-            mediaProvider: media,
-            localeProvider: locale,
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _winLog('first frame built');
+        if (Platform.isAndroid) {
+          Future<void>.delayed(
+            const Duration(seconds: 2),
+            _probeCodecsAtStartup,
           );
-          return c;
-        },
-      ),
-      ChangeNotifierProvider(create: (_) => GlobalProvider()..loadDeviceInfo()),
-      ChangeNotifierProvider(create: (_) => RemoteProvider()),
-      ChangeNotifierProvider(create: (_) => MiniPlayerController()),
-      ChangeNotifierProvider(create: (_) => CastProvider()),
-    ], child: const MyApp()));
-    _winLog('runApp returned');
-  }, (Object error, StackTrace stack) {
-    _winLog('ZONE ERROR: $error\n$stack');
-    LogStore.instance.e('zone', '$error\n$stack');
-  });
+        }
+      });
+
+      _winLog('calling runApp');
+      runApp(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(
+              lazy: !isAppleMembershipBuild,
+              create: (_) =>
+                  ProMembership(storeBuild: isAppleMembershipBuild)..start(),
+            ),
+            ChangeNotifierProvider(create: (_) => MediaProvider()),
+            ChangeNotifierProvider(
+              create: (_) => LocaleProvider()..loadLocale(),
+            ),
+            ChangeNotifierProxyProvider3<
+              ProMembership,
+              MediaProvider,
+              LocaleProvider,
+              IcloudSyncController
+            >(
+              lazy: !isAppleSyncPlatform,
+              create: (_) => IcloudSyncController()..start(),
+              update: (_, pro, media, locale, controller) {
+                final c = controller ?? (IcloudSyncController()..start());
+                c.bindProviders(
+                  membership: pro,
+                  mediaProvider: media,
+                  localeProvider: locale,
+                );
+                return c;
+              },
+            ),
+            ChangeNotifierProvider(
+              create: (_) => GlobalProvider()..loadDeviceInfo(),
+            ),
+            ChangeNotifierProvider(create: (_) => RemoteProvider()),
+            ChangeNotifierProvider(create: (_) => MiniPlayerController()),
+            ChangeNotifierProvider(create: (_) => CastProvider()),
+          ],
+          child: const MyApp(),
+        ),
+      );
+      _winLog('runApp returned');
+    },
+    (Object error, StackTrace stack) {
+      _winLog('ZONE ERROR: $error\n$stack');
+      LogStore.instance.e('zone', '$error\n$stack');
+    },
+  );
 }
 
 class MyApp extends StatelessWidget {
@@ -155,10 +189,7 @@ class MyApp extends StatelessWidget {
           return BotToastInit()(
             context,
             Stack(
-              children: [
-                if (child != null) child,
-                const MiniPlayerOverlay(),
-              ],
+              children: [if (child != null) child, const MiniPlayerOverlay()],
             ),
           );
         },

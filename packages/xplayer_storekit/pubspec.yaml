@@ -1,6 +1,8 @@
 name: xplayer_storekit
 description: StoreKit 2 membership for XPlayer's Apple store builds.
 version: 1.0.0
+repository: https://github.com/gdye725gsu-lang/xplayer/tree/main/packages/xplayer_storekit
+homepage: https://github.com/gdye725gsu-lang/xplayer
 publish_to: none
 resolution: workspace
 environment:

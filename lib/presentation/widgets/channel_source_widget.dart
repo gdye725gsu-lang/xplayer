@@ -53,43 +53,46 @@ class ChannelSourceWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final list = _dedupSources;
     // 源较多时可纵向滚动,避免超出浮层被裁切
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      child: Column(
-        children: [
-          for (var i = 0; i < list.length; i++)
-            Column(
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    XTextButton(
-                      text: _formatSourceName(context, list[i].title, i + 1),
-                      size: XTextButtonSize.large,
-                      width: 160,
-                      autofocus: link == list[i].link,
-                      onPressed: () {
-                        if (link != list[i].link && onSourceSwitch != null) {
-                          onSourceSwitch!(list[i].link);
-                        }
-                      },
-                      type: link == list[i].link
-                          ? XTextButtonType.primary
-                          : XTextButtonType.defaultType,
-                    ),
-                    // IPv6 源:右上角浮标
-                    if (isIpv6Url(list[i].link))
-                      const Positioned(
-                        top: -6,
-                        right: -6,
-                        child: Ipv6Badge(corner: true),
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < list.length; i++)
+              Column(
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      XTextButton(
+                        text: _formatSourceName(context, list[i].title, i + 1),
+                        size: XTextButtonSize.large,
+                        width: 196,
+                        autofocus: link == list[i].link,
+                        onPressed: () {
+                          if (link != list[i].link && onSourceSwitch != null) {
+                            onSourceSwitch!(list[i].link);
+                          }
+                        },
+                        type: link == list[i].link
+                            ? XTextButtonType.primary
+                            : XTextButtonType.defaultType,
                       ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-              ],
-            ),
-        ],
+                      // IPv6 源:右上角浮标
+                      if (isIpv6Url(list[i].link))
+                        const Positioned(
+                          top: -6,
+                          right: -6,
+                          child: Ipv6Badge(corner: true),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }

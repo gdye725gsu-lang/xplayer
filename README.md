@@ -7,13 +7,13 @@
 <p align="center">导入任意 M3U/M3U8 播放列表（GitHub Releases 非商店版另含可选 <a href="https://github.com/iptv-org/iptv">iptv-org</a> 公开源），支持<b>频道分组、搜索</b>、EPG 节目单、收藏、<b>跨生态局域网同步</b>与<b>手机推送链接到 TV</b>。</p>
 
 <p align="center">
-  <a href="https://github.com/TNT-Likely/xplayer/releases/latest"><img src="https://img.shields.io/github/v/release/TNT-Likely/xplayer?style=flat-square&color=brightgreen" alt="最新版本"></a>
-  <a href="https://github.com/TNT-Likely/xplayer/releases"><img src="https://img.shields.io/github/downloads/TNT-Likely/xplayer/total?style=flat-square&color=blue" alt="下载量"></a>
+  <a href="https://github.com/gdye725gsu-lang/xplayer/releases/latest"><img src="https://img.shields.io/github/v/release/gdye725gsu-lang/xplayer?style=flat-square&color=brightgreen" alt="最新版本"></a>
+  <a href="https://github.com/gdye725gsu-lang/xplayer/releases"><img src="https://img.shields.io/github/downloads/gdye725gsu-lang/xplayer/total?style=flat-square&color=blue" alt="下载量"></a>
   <a href="https://apps.apple.com/app/id6783271337"><img src="https://img.shields.io/badge/App%20Store-下载-0D96F6?style=flat-square&logo=apple&logoColor=white" alt="App Store"></a>
   <a href="https://testflight.apple.com/join/BD5BMpqe"><img src="https://img.shields.io/badge/iOS-TestFlight%20公测-0D96F6?style=flat-square&logo=apple&logoColor=white" alt="iOS TestFlight 公测"></a>
-  <a href="https://github.com/TNT-Likely/xplayer/stargazers"><img src="https://img.shields.io/github/stars/TNT-Likely/xplayer?style=flat-square" alt="Stars"></a>
-  <a href="https://github.com/TNT-Likely/xplayer/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/TNT-Likely/xplayer/release.yml?style=flat-square&label=release" alt="构建状态"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/TNT-Likely/xplayer?style=flat-square" alt="License"></a>
+  <a href="https://github.com/gdye725gsu-lang/xplayer/stargazers"><img src="https://img.shields.io/github/stars/gdye725gsu-lang/xplayer?style=flat-square" alt="Stars"></a>
+  <a href="https://github.com/gdye725gsu-lang/xplayer/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/gdye725gsu-lang/xplayer/release.yml?style=flat-square&label=release" alt="构建状态"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/gdye725gsu-lang/xplayer?style=flat-square" alt="License"></a>
 </p>
 
 ---
@@ -70,9 +70,9 @@
 
 **iOS / iPad / macOS** 已上架 [App Store](https://apps.apple.com/app/id6783271337)（**中国大陆国区及全球 App Store 均可下载**）。App Store 版为纯播放器，不内置任何频道，需自行导入 M3U/M3U8 播放列表，并提供可选的 **XPlayer Pro** 跨端增强（iCloud 多快照备份与选择性恢复、局域网同步、手机推送链接到 TV、DLNA 投屏、节目关键词追踪）。
 
-**跨生态推荐用法**：日常在 iPhone / Mac（App Store 版）维护播放列表，配合 [Releases](https://github.com/TNT-Likely/xplayer/releases) 中的 Android TV / Windows / Linux 版本（保留可选 `iptv-org` 公开源），同一局域网内直接同步配置或用手机将 URL 推送到电视与桌面端。
+**跨生态推荐用法**：日常在 iPhone / Mac（App Store 版）维护播放列表，配合 [Releases](https://github.com/gdye725gsu-lang/xplayer/releases) 中的 Android TV / Windows / Linux 版本（保留可选 `iptv-org` 公开源），同一局域网内直接同步配置或用手机将 URL 推送到电视与桌面端。
 
-其余平台前往 [Releases](https://github.com/TNT-Likely/xplayer/releases) 下载：
+其余平台前往 [Releases](https://github.com/gdye725gsu-lang/xplayer/releases) 下载：
 
 - **Android / Android TV / 平板**（已按 CPU 架构拆包，体积更小）：
   - `xplayer-<版本>-arm64-v8a.apk` —— 绝大多数手机 / 平板 / 电视盒子（**推荐**）

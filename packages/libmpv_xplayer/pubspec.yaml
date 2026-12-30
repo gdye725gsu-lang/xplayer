@@ -1,9 +1,9 @@
 name: libmpv_xplayer
 description: Complete libmpv native assets for XPlayer on Android, iOS, macOS and Windows, with pinned builds, AudioUnit and EGL compatibility.
 version: 0.1.0-beta.1
-repository: https://github.com/TNT-Likely/xplayer/tree/main/packages/libmpv_xplayer
-homepage: https://github.com/TNT-Likely/xplayer
-issue_tracker: https://github.com/TNT-Likely/xplayer/issues
+repository: https://github.com/gdye725gsu-lang/xplayer/tree/main/packages/libmpv_xplayer
+homepage: https://github.com/gdye725gsu-lang/xplayer
+issue_tracker: https://github.com/gdye725gsu-lang/xplayer/issues
 publish_to: https://pub.dev
 resolution: workspace
 
