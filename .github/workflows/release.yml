@@ -30,6 +30,16 @@ on:
         required: false
         default: false
         type: boolean
+      targets:
+        description: "手动运行时指定要构建的平台（all 或逗号分隔如 macos，默认 all）"
+        required: false
+        default: "all"
+        type: string
+      macos_runner:
+        description: "macOS 构建 Runner 标签（默认 macos-15-intel 以规避 arm64 队列拥堵）"
+        required: false
+        default: "macos-15-intel"
+        type: string
 
 permissions:
   contents: write
@@ -61,10 +71,18 @@ jobs:
       - id: find
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TARGETS: ${{ github.event.inputs.targets || 'all' }}
         run: |
           set -euo pipefail
+          TARGETS_CSV=",$(echo "${INPUT_TARGETS}" | tr -d ' '),"
           for target in android windows macos ios linux; do
             if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+              if [ "${INPUT_TARGETS}" != "all" ] && [ -n "${INPUT_TARGETS}" ]; then
+                if [[ "${TARGETS_CSV}" != *",${target},"* ]]; then
+                  echo "${target}=true" >> "$GITHUB_OUTPUT"
+                  continue
+                fi
+              fi
               FOUND=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${target}&per_page=10" \
                 --jq ".artifacts[] | select(.expired == false and .workflow_run.head_sha == \"${GITHUB_SHA}\") | .id" \
                 | head -n 1 || true)
@@ -361,7 +379,7 @@ jobs:
     name: macOS (app.zip)
     needs: [cached_artifacts]
     if: ${{ needs.cached_artifacts.outputs.macos != 'true' }}
-    runs-on: macos-latest
+    runs-on: ${{ github.event.inputs.macos_runner || 'macos-15-intel' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -1063,6 +1081,22 @@ jobs:
           echo "== dist tree =="
           ls -R ./dist || true
 
+      - name: Package source code archives
+        env:
+          TAG: ${{ steps.meta.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          CLEAN_VERSION=${TAG#v}
+          if [[ -z "$CLEAN_VERSION" ]]; then
+            CLEAN_VERSION="source"
+          fi
+          mkdir -p ./dist/source
+          git archive --format=zip --prefix="xplayer-${CLEAN_VERSION}/" \
+            -o "./dist/source/xplayer-${CLEAN_VERSION}-source.zip" HEAD
+          git archive --format=tar.gz --prefix="xplayer-${CLEAN_VERSION}/" \
+            -o "./dist/source/xplayer-${CLEAN_VERSION}-source.tar.gz" HEAD
+          ls -lh ./dist/source
+
       - name: Generate release notes
         id: notes
         run: |
@@ -1105,5 +1139,6 @@ jobs:
             dist/macos/*
             dist/ios/*
             dist/linux/*
+            dist/source/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
