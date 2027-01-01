@@ -76,7 +76,7 @@ class RecentlyPlayedScreen extends StatelessWidget {
                   child: Center(
                     child: XTextButton(
                       text: l.clearHistory,
-                      size: XTextButtonSize.small,
+                      size: XTextButtonSize.defaultSize,
                       onPressed: () => ctx.read<MediaProvider>().clearRecent(),
                     ),
                   ),
