@@ -301,6 +301,8 @@ void main() {
     testWidgets(
       'whisper.cpp player Start/Stop button and language switching update live state',
       (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(1280, 900);
         final requestedLangs = <String>[];
         final controller = WhisperController(
           loopInterval: const Duration(seconds: 10),
@@ -322,6 +324,8 @@ void main() {
         );
         final backend = _FakeBackend();
         addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
           controller.dispose();
           return backend.dispose();
         });
@@ -361,10 +365,13 @@ void main() {
         await tester.pump();
 
         expect(controller.isEnabled, isFalse);
-        expect(find.byIcon(Icons.closed_caption_off_rounded), findsOneWidget);
+        final startBtn = find.byIcon(Icons.closed_caption_off_rounded);
+        expect(startBtn, findsOneWidget);
+        await tester.ensureVisible(startBtn);
+        await tester.pump();
 
         // Tap Start Voice-to-Text in PlayerActionsWidget
-        await tester.tap(find.byIcon(Icons.closed_caption_off_rounded));
+        await tester.tap(startBtn);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
 
@@ -374,7 +381,10 @@ void main() {
         expect(requestedLangs, contains('en'));
 
         // Switch language to Chinese (ZH) inside WhisperSettingsSheet
-        await tester.tap(find.text('中文'));
+        final zhChip = find.text('中文');
+        await tester.ensureVisible(zhChip);
+        await tester.pump();
+        await tester.tap(zhChip);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
 
@@ -384,7 +394,10 @@ void main() {
         expect(requestedLangs.last, 'zh');
 
         // Stop Voice-to-Text
-        await tester.tap(find.text('Stop Voice-to-Text').first);
+        final stopBtn = find.text('Stop Voice-to-Text').last;
+        await tester.ensureVisible(stopBtn);
+        await tester.pump();
+        await tester.tap(stopBtn);
         await tester.pump();
         expect(controller.isEnabled, isFalse);
       },

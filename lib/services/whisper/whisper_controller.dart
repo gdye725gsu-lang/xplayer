@@ -86,6 +86,33 @@ class WhisperController extends ChangeNotifier {
   Map<String, String> _headers = const {};
   int _sessionGeneration = 0;
   bool _disposed = false;
+  Timer? _delayTimer;
+  Completer<void>? _delayCompleter;
+
+  void _cancelPendingDelay() {
+    _delayTimer?.cancel();
+    _delayTimer = null;
+    final c = _delayCompleter;
+    _delayCompleter = null;
+    if (c != null && !c.isCompleted) {
+      c.complete();
+    }
+  }
+
+  Future<void> _cancellableDelay(Duration duration) {
+    _cancelPendingDelay();
+    if (_disposed || !_isEnabled) return Future<void>.value();
+    final completer = Completer<void>();
+    _delayCompleter = completer;
+    _delayTimer = Timer(duration, () {
+      _delayTimer = null;
+      if (identical(_delayCompleter, completer) && !completer.isCompleted) {
+        _delayCompleter = null;
+        completer.complete();
+      }
+    });
+    return completer.future;
+  }
 
   bool get isEnabled => _isEnabled;
   bool get isDownloadingModel => _isDownloadingModel;
@@ -149,6 +176,7 @@ class WhisperController extends ChangeNotifier {
     required String streamUrl,
     Map<String, String> headers = const {},
   }) async {
+    _cancelPendingDelay();
     _streamUrl = streamUrl;
     _headers = Map<String, String>.from(headers);
     _isEnabled = true;
@@ -165,6 +193,7 @@ class WhisperController extends ChangeNotifier {
   Future<void> stop() async {
     ++_sessionGeneration;
     _isEnabled = false;
+    _cancelPendingDelay();
     _isDownloadingModel = false;
     _isTranscribing = false;
     _currentCaption = '';
@@ -182,6 +211,7 @@ class WhisperController extends ChangeNotifier {
     _headers = Map<String, String>.from(headers);
     audioSampler.resetSession();
     if (_isEnabled) {
+      _cancelPendingDelay();
       _currentCaption = '';
       _detectedLanguage = '';
       _hasError = false;
@@ -203,6 +233,7 @@ class WhisperController extends ChangeNotifier {
     } catch (_) {}
 
     if (_isEnabled) {
+      _cancelPendingDelay();
       _currentCaption = '';
       final gen = ++_sessionGeneration;
       _notifySafely();
@@ -221,6 +252,7 @@ class WhisperController extends ChangeNotifier {
     } catch (_) {}
 
     if (_isEnabled) {
+      _cancelPendingDelay();
       _currentCaption = '';
       final gen = ++_sessionGeneration;
       _notifySafely();
@@ -241,6 +273,7 @@ class WhisperController extends ChangeNotifier {
     } catch (_) {}
 
     if (_isEnabled) {
+      _cancelPendingDelay();
       _currentCaption = '';
       final gen = ++_sessionGeneration;
       _notifySafely();
@@ -327,7 +360,7 @@ class WhisperController extends ChangeNotifier {
     var consecutiveFailures = 0;
     while (!_disposed && _isEnabled && gen == _sessionGeneration) {
       if (_streamUrl.trim().isEmpty) {
-        await Future<void>.delayed(const Duration(seconds: 1));
+        await _cancellableDelay(const Duration(seconds: 1));
         continue;
       }
 
@@ -350,7 +383,7 @@ class WhisperController extends ChangeNotifier {
           }
           _isTranscribing = false;
           _notifySafely();
-          await Future<void>.delayed(const Duration(seconds: 2));
+          await _cancellableDelay(const Duration(seconds: 2));
           continue;
         }
 
@@ -406,7 +439,7 @@ class WhisperController extends ChangeNotifier {
       }
 
       if (_disposed || !_isEnabled || gen != _sessionGeneration) return;
-      await Future<void>.delayed(loopInterval);
+      await _cancellableDelay(loopInterval);
     }
   }
 
@@ -421,6 +454,7 @@ class WhisperController extends ChangeNotifier {
     _disposed = true;
     ++_sessionGeneration;
     _isEnabled = false;
+    _cancelPendingDelay();
     unawaited(engine.dispose());
     super.dispose();
   }

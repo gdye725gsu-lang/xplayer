@@ -306,6 +306,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final screenW = MediaQuery.of(context).size.width;
     final expandedWidth = (screenW * 0.48).clamp(185.0, 340.0);
+    final innerWidth = expandedWidth - 4.0;
 
     return AnimatedContainer(
       duration: AppDurations.normal,
@@ -322,59 +323,74 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       clipBehavior: Clip.hardEdge,
       child: isOpen
-          ? Row(
-              children: [
-                const SizedBox(width: 12),
-                Icon(Icons.search_rounded, size: 18, color: AppTokens.brand),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: DpadEscapable(
-                    child: TextField(
-                      key: const ValueKey('home_slide_search_input'),
-                      controller: _searchController,
-                      focusNode: _searchFocusNode,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.5,
-                      ),
-                      textInputAction: TextInputAction.search,
-                      onChanged: (value) => mediaProvider.setSearchQuery(value),
-                      onSubmitted: (_) {
-                        if (_searchController.text.trim().isEmpty) {
-                          _collapseSearchBar(mediaProvider);
-                        }
-                      },
-                      decoration: InputDecoration(
-                        hintText: localizations.searchChannelsHint,
-                        hintStyle: const TextStyle(
-                          color: Colors.white54,
-                          fontSize: 13,
+          ? OverflowBox(
+              alignment: Alignment.centerRight,
+              minWidth: innerWidth,
+              maxWidth: innerWidth,
+              minHeight: 36.0,
+              maxHeight: 36.0,
+              child: SizedBox(
+                width: innerWidth,
+                height: 36.0,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 10),
+                    Icon(
+                      Icons.search_rounded,
+                      size: 18,
+                      color: AppTokens.brand,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DpadEscapable(
+                        child: TextField(
+                          key: const ValueKey('home_slide_search_input'),
+                          controller: _searchController,
+                          focusNode: _searchFocusNode,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                          ),
+                          textInputAction: TextInputAction.search,
+                          onChanged: (value) =>
+                              mediaProvider.setSearchQuery(value),
+                          onSubmitted: (_) {
+                            if (_searchController.text.trim().isEmpty) {
+                              _collapseSearchBar(mediaProvider);
+                            }
+                          },
+                          decoration: InputDecoration(
+                            hintText: localizations.searchChannelsHint,
+                            hintStyle: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 13,
+                            ),
+                            isDense: true,
+                            border: InputBorder.none,
+                            contentPadding: EdgeInsets.zero,
+                          ),
                         ),
-                        isDense: true,
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
                       ),
                     ),
-                  ),
+                    IconButton(
+                      key: const ValueKey('home_slide_search_close'),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      tooltip: localizations.cancel,
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: Colors.white70,
+                      ),
+                      onPressed: () => _collapseSearchBar(mediaProvider),
+                    ),
+                  ],
                 ),
-                IconButton(
-                  key: const ValueKey('home_slide_search_close'),
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 34,
-                    minHeight: 34,
-                  ),
-                  tooltip: localizations.cancel,
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    size: 18,
-                    color: Colors.white70,
-                  ),
-                  onPressed: () => _collapseSearchBar(mediaProvider),
-                ),
-                const SizedBox(width: 2),
-              ],
+              ),
             )
           : Center(
               child: _filterIcon(
