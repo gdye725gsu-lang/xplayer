@@ -9,6 +9,7 @@ import 'package:xplayer/providers/global_provider.dart';
 import 'package:xplayer/providers/media_provider.dart';
 import 'package:xplayer/services/player/x_player_backend.dart';
 import 'package:xplayer/services/sleep_timer.dart';
+import 'package:xplayer/services/whisper/whisper_controller.dart';
 import 'package:xplayer/shared/components/ipv6_badge.dart';
 import 'package:xplayer/shared/components/x_icon_button.dart';
 import 'package:xplayer/shared/theme/app_tokens.dart';
@@ -45,6 +46,11 @@ class PlayerActionsWidget extends StatefulWidget {
   final VoidCallback? showAudioTrackSelect;
   final VoidCallback? onCast;
 
+  /// whisper.cpp 实时语音转字幕控制与语言切换
+  final WhisperController? whisperController;
+  final VoidCallback? onToggleWhisper;
+  final VoidCallback? showWhisperSettings;
+
   /// 顶部返回与空白区域点击关闭浮层回调(可选)
   final VoidCallback? onBack;
   final VoidCallback? onDismiss;
@@ -68,6 +74,9 @@ class PlayerActionsWidget extends StatefulWidget {
     this.hasAudioTracks = false,
     this.showAudioTrackSelect,
     this.onCast,
+    this.whisperController,
+    this.onToggleWhisper,
+    this.showWhisperSettings,
     this.onBack,
     this.onDismiss,
   });
@@ -239,6 +248,8 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
 
   Widget _buildTopBar(AppLocalizations l, String channelTitle) {
     final sleepRem = sleepTimer.isActive ? sleepTimer.remaining : null;
+    final whisper = widget.whisperController;
+    final whisperOn = whisper?.isEnabled ?? false;
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -272,6 +283,45 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
                   ),
                 ),
               ),
+              if (whisperOn) ...[
+                GestureDetector(
+                  onTap: widget.showWhisperSettings,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xCC161A22),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: AppTokens.brand.withValues(alpha: 0.55),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.closed_caption_rounded,
+                          size: 14,
+                          color: AppTokens.brand,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          whisper!.activeLanguageBadge,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (sleepRem != null) const SizedBox(width: 8),
+              ],
               if (sleepRem != null)
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -315,6 +365,17 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final wc = widget.whisperController;
+    if (wc != null) {
+      return ListenableBuilder(
+        listenable: wc,
+        builder: (ctx, _) => _buildControlsBody(ctx),
+      );
+    }
+    return _buildControlsBody(context);
+  }
+
+  Widget _buildControlsBody(BuildContext context) {
     final globalProvider = Provider.of<GlobalProvider>(context, listen: false);
     final mediaProvider = Provider.of<MediaProvider>(context, listen: false);
     final isMobile = globalProvider.isMobile;
@@ -460,21 +521,19 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
 
     final hasError = widget.backend.notifier.value.hasError;
     final actionButtons = <Widget>[
-      if (hasError) ...[
-        XIconButton(
-          icon: Icons.refresh_rounded,
-          label: l.retry,
-          autofocus: true,
-          onPressed: () => widget.onRetryInit?.call(),
-        ),
-        const SizedBox(width: 8),
-      ],
       XIconButton(
         onPressed: _handlePlayPause,
         autofocus: !hasError,
         type: XIconButtonType.primary,
         icon: _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
         label: _isPlaying ? l.pause : l.play,
+      ),
+      const SizedBox(width: 8),
+      XIconButton(
+        icon: Icons.refresh_rounded,
+        label: l.refresh,
+        autofocus: hasError,
+        onPressed: () => widget.onRetryInit?.call(),
       ),
       const SizedBox(width: 8),
       XIconButton(
@@ -502,6 +561,35 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
         onPressed: () => widget.showSourceSwitch?.call(),
       ),
       const SizedBox(width: 8),
+      if (widget.onToggleWhisper != null) ...[
+        XIconButton(
+          icon: (widget.whisperController?.isEnabled ?? false)
+              ? Icons.closed_caption_rounded
+              : Icons.closed_caption_off_rounded,
+          iconColor: (widget.whisperController?.isEnabled ?? false)
+              ? AppTokens.brand
+              : Colors.white,
+          label: (widget.whisperController?.isEnabled ?? false)
+              ? l.whisperStop
+              : l.whisperStart,
+          tooltipMessage: l.whisperTitle,
+          onPressed: () => widget.onToggleWhisper?.call(),
+        ),
+        const SizedBox(width: 8),
+      ],
+      if (widget.showWhisperSettings != null) ...[
+        XIconButton(
+          icon: Icons.translate_rounded,
+          iconColor: (widget.whisperController?.isEnabled ?? false)
+              ? AppTokens.brand
+              : Colors.white,
+          label:
+              '${l.whisperAction} · ${widget.whisperController?.activeLanguageBadge ?? "EN"}',
+          tooltipMessage: l.whisperLanguage,
+          onPressed: () => widget.showWhisperSettings?.call(),
+        ),
+        const SizedBox(width: 8),
+      ],
       if (widget.hasQualityOptions) ...[
         XIconButton(
           icon: Icons.hd_outlined,

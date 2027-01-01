@@ -23,181 +23,195 @@ class ChannelItemWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (testResult, isFavorite) = context
-        .select<MediaProvider, (ChannelTestResult?, bool)>(
-          (mp) => (
-            mp.getChannelTestResult(channel.id),
-            mp.isFavoriteId(channel.id),
-          ),
-        );
+    final (
+      testResult,
+      isFavorite,
+    ) = context.select<MediaProvider, (ChannelTestResult?, bool)>(
+      (mp) =>
+          (mp.getChannelTestResult(channel.id), mp.isFavoriteId(channel.id)),
+    );
     final groupTitle = channel.source.isNotEmpty
         ? channel.source.first.groupTitle.trim()
         : '';
     final displayTitle = channel.id.isNotEmpty ? channel.id : channel.name;
     final dpr = MediaQuery.devicePixelRatioOf(context);
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppDimens.radius),
-      ),
-      child: XBaseButton(
-        onPressed: () {
-          final favs =
-              Provider.of<MediaProvider>(context, listen: false)
-                  .favoriteChannels;
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => PlayerScreen(
-                channel: channel,
-                favoriteChannels: favs,
+    return XBaseButton(
+      onPressed: () {
+        final favs = Provider.of<MediaProvider>(
+          context,
+          listen: false,
+        ).favoriteChannels;
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) =>
+                PlayerScreen(channel: channel, favoriteChannels: favs),
+          ),
+        );
+      },
+      onMore: () => ChannelActions.handleMoreAction(context, channel),
+      menuKeyAsMore: false,
+      child: (isFocused) => AnimatedContainer(
+        duration: AppDurations.fast,
+        width: width,
+        decoration: BoxDecoration(
+          color: AppTokens.surfaceGlass,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isFocused
+                ? AppTokens.brand
+                : Colors.white.withValues(alpha: 0.10),
+            width: isFocused ? 1.8 : 1.0,
+          ),
+          boxShadow: isFocused
+              ? [
+                  BoxShadow(
+                    color: AppTokens.brand.withValues(alpha: 0.25),
+                    blurRadius: 14,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : const [
+                  BoxShadow(
+                    color: Color(0x4D000000),
+                    blurRadius: 10,
+                    offset: Offset(0, 4),
+                  ),
+                ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Container(
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.all(8.0),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.04),
+                    ),
+                    child: _buildLogo(isFocused, dpr),
+                  ),
+                  if (groupTitle.isNotEmpty)
+                    Positioned(
+                      bottom: 6.0,
+                      left: 6.0,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7.0,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTokens.surfaceBadge,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.12),
+                          ),
+                        ),
+                        child: Text(
+                          groupTitle,
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: (width * 0.058).clamp(9.5, 12.0),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (testResult != null)
+                    Positioned(
+                      top: 6.0,
+                      right: 6.0,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7.0,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _getStatusColor(testResult),
+                          borderRadius: BorderRadius.circular(6.0),
+                        ),
+                        child: Text(
+                          _getStatusText(testResult),
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: (width * 0.058).clamp(9.5, 12.0),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    right: 7.0,
+                    bottom: 6.0,
+                    child: Icon(
+                      isFavorite
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      color: isFavorite ? Colors.redAccent : Colors.white54,
+                      size: (width * 0.11).clamp(14.0, 22.0),
+                    ),
+                  ),
+                  if (isFocused)
+                    Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: const BoxDecoration(
+                          color: AppTokens.focusPlayOverlay,
+                        ),
+                        child: Center(
+                          child: Icon(
+                            Icons.play_circle_fill_rounded,
+                            color: AppTokens.brand,
+                            size: width * 0.28,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-          );
-        },
-        onMore: () => ChannelActions.handleMoreAction(context, channel),
-        // 菜单键留给首页"回到在播小窗";频道"更多操作"仍可长按 OK 触发,避免与之冲突
-        menuKeyAsMore: false,
-        child: (isFocused) => SizedBox(
-          width: width,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              AspectRatio(
-                aspectRatio: 16 / 9,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // 显示台标
-                    Container(
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.all(8.0),
-                      decoration: const BoxDecoration(
-                        color: AppTokens.surfaceThumb,
-                        borderRadius: BorderRadius.vertical(
-                          top: Radius.circular(AppDimens.radius),
-                          bottom: Radius.circular(AppDimens.radius),
-                        ),
+            if (hideTitle != true)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 3.0,
+                    horizontal: 8.0,
+                  ),
+                  child: Center(
+                    child: Text(
+                      displayTitle,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: (width * 0.068).clamp(11.0, 14.5),
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
                       ),
-                      child: _buildLogo(isFocused, dpr),
-                    ),
-                    // Group Title - 左下角(仅非空时展示)
-                    if (groupTitle.isNotEmpty)
-                      Positioned(
-                        bottom: 8.0,
-                        left: 8.0,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8.0,
-                            vertical: 4.0,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppTokens.surfaceBadge,
-                            borderRadius: BorderRadius.circular(
-                              AppDimens.radiusSm,
-                            ),
-                          ),
-                          child: Text(
-                            groupTitle,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: width * 0.06,
-                            ),
-                          ),
-                        ),
-                      ),
-                    // Latency Tag 或错误提示 - 右上角
-                    if (testResult != null)
-                      Positioned(
-                        top: 8.0,
-                        right: 8.0,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8.0,
-                            vertical: 4.0,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _getStatusColor(testResult),
-                            borderRadius: BorderRadius.circular(4.0),
-                          ),
-                          child: Text(
-                            _getStatusText(testResult),
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: width * 0.06,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                    Positioned(
-                      right: 8.0,
-                      bottom: 8.0,
-                      child: Icon(
-                        isFavorite ? Icons.favorite : Icons.favorite_border,
-                        color: isFavorite ? Colors.red : Colors.white,
-                        size: width * 0.12,
-                      ),
-                    ),
-                    if (isFocused)
-                      Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: AppTokens.focusPlayOverlay,
-                            borderRadius: BorderRadius.circular(
-                              AppDimens.radius,
-                            ),
-                          ),
-                          child: Center(
-                            child: Icon(
-                              Icons.play_circle,
-                              color: Colors.white,
-                              size: width * 0.3,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              if (hideTitle != true)
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 4.0,
-                      horizontal: 8.0,
-                    ),
-                    child: Center(
-                      child: Text(
-                        displayTitle,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: width * 0.07,
-                          color: Colors.white,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
                     ),
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
   }
 
-  /// 构建 Logo(无 URL 时直接返回占位图标,避免发起无效网络请求;指定 memCacheWidth 降低纹理内存)
   Widget _buildLogo(bool isFocused, double dpr) {
     final innerWidth = (width - 16.0).clamp(24.0, double.infinity);
-    final logoWidth = innerWidth * 0.4 * (isFocused ? 1.1 : 1.0);
+    final logoWidth = innerWidth * 0.4 * (isFocused ? 1.08 : 1.0);
     final logo = channel.logo;
     if (logo == null || logo.isEmpty) {
       return Icon(
-        Icons.live_tv,
-        color: Colors.white70,
-        size: logoWidth * 0.8,
+        Icons.live_tv_rounded,
+        color: AppTokens.brand.withValues(alpha: 0.78),
+        size: logoWidth * 0.78,
       );
     }
     final cacheWidth = (innerWidth * 0.44 * dpr).round().clamp(48, 320);
@@ -209,9 +223,9 @@ class ChannelItemWidget extends StatelessWidget {
         fit: BoxFit.fitWidth,
         errorWidget: (_, __, ___) {
           return Icon(
-            Icons.signal_wifi_statusbar_connected_no_internet_4,
-            color: Colors.white70,
-            size: logoWidth * 0.8,
+            Icons.live_tv_rounded,
+            color: Colors.white54,
+            size: logoWidth * 0.78,
           );
         },
       ),
@@ -239,24 +253,24 @@ class ChannelItemWidget extends StatelessWidget {
         return _getLatencyColor(result.latencyLevel);
       case TestStatus.timeout:
       case TestStatus.failed:
-        return Colors.red;
+        return AppTokens.error.withValues(alpha: 0.88);
       case TestStatus.testing:
-        return Colors.blue;
+        return AppTokens.info.withValues(alpha: 0.88);
       case TestStatus.idle:
-        return Colors.grey;
+        return Colors.black54;
     }
   }
 
   Color _getLatencyColor(LatencyLevel level) {
     switch (level) {
       case LatencyLevel.excellent:
-        return Colors.green;
+        return const Color(0xD91B8E4B);
       case LatencyLevel.good:
-        return Colors.orange;
+        return const Color(0xD9C77700);
       case LatencyLevel.poor:
-        return Colors.red;
+        return const Color(0xD9C62828);
       case LatencyLevel.unknown:
-        return Colors.grey;
+        return Colors.black54;
     }
   }
 }

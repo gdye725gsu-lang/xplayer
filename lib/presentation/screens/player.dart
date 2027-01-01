@@ -28,6 +28,7 @@ import 'package:xplayer/services/player/stall_detector.dart';
 import 'package:xplayer/services/player/video_player_backend.dart';
 import 'package:xplayer/services/player/x_player_backend.dart';
 import 'package:xplayer/services/sleep_timer.dart';
+import 'package:xplayer/services/whisper/whisper_controller.dart';
 import 'package:xplayer/shared/components/x_icon_button.dart';
 import 'package:xplayer/shared/components/x_text_button.dart';
 import 'package:xplayer/shared/theme/app_tokens.dart';
@@ -43,11 +44,13 @@ enum PlayState { idle, loading, playing, paused, buffering, failed, retrying }
 class PlayerScreen extends StatefulWidget {
   final Channel channel;
   final List<Channel> favoriteChannels;
+  final WhisperController? whisperController;
 
   const PlayerScreen({
     super.key,
     required this.channel,
     required this.favoriteChannels,
+    this.whisperController,
   });
 
   @override
@@ -58,6 +61,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     with WidgetsBindingObserver {
   late XPlayerBackend _backend;
   bool _hasBackend = false; // _backend 是否已赋值(首次加载前为 false,避免对 late 字段读前初始化)
+  late final WhisperController _whisperController =
+      widget.whisperController ?? WhisperController();
+  late final bool _ownsWhisperController = widget.whisperController == null;
   bool _controlsVisible = false;
   BuildContext? _controlsDialogContext;
   final FocusNode _focusNode = FocusNode();
@@ -236,6 +242,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     SystemChrome.setPreferredOrientations(const []);
     useSurfaceView.addListener(_onRenderModeChanged);
     useNativeEngine.addListener(_onRenderModeChanged);
+    unawaited(_whisperController.loadPreferences());
+    if (_playUrl.isNotEmpty) {
+      _whisperController.updateStream(
+        streamUrl: _playUrl,
+        headers: _playSource.headers,
+      );
+    }
 
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _maybeShowOperationHint(),
@@ -311,6 +324,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     _focusNode.dispose();
     _infoScroll.dispose();
     _infoFocus.dispose();
+    if (_ownsWhisperController) {
+      _whisperController.dispose();
+    }
     FocusManager.instance.removeListener(_resetAutoCloseOnFocus);
     if (_wakelockOn) WakelockPlus.disable();
     _wakelockOn = false;
@@ -406,6 +422,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       _backend.diagnostics?.addListener(_onBackendDiag);
 
       final source = _playSource;
+      _whisperController.updateStream(
+        streamUrl: _playUrl,
+        headers: source.headers,
+      );
       LogStore.instance.i(
         'player',
         '播放内核: ${_playbackPlan!.current.name}, 格式: ${source.format.name}',
@@ -847,6 +867,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                   _showStreamInfoSheet(context);
                 },
                 onCast: _isTv ? null : () => _showCastSheet(context),
+                whisperController: _whisperController,
+                onToggleWhisper: _toggleWhisperSubtitles,
+                showWhisperSettings: () => _showWhisperSheet(context),
               ),
             );
           },
@@ -1007,6 +1030,11 @@ class _PlayerScreenState extends State<PlayerScreen>
           key == LogicalKeyboardKey.numpadEnter ||
           key == LogicalKeyboardKey.space) {
         _toggleControlsVisibility();
+      } else if (key == LogicalKeyboardKey.f5 ||
+          key == LogicalKeyboardKey.keyR) {
+        _initializePlayer();
+      } else if (key == LogicalKeyboardKey.keyC) {
+        _toggleWhisperSubtitles();
       }
     }
   }
@@ -1018,16 +1046,6 @@ class _PlayerScreenState extends State<PlayerScreen>
       _switchChannel(-1);
     } else if (details.primaryVelocity! > 0) {
       _switchChannel(1);
-    }
-  }
-
-  void _onHorizontalDragEnd(DragEndDetails details) {
-    if (details.primaryVelocity == null) return;
-
-    if (details.primaryVelocity! < 0) {
-      _showChannelSelectWidget(context);
-    } else if (details.primaryVelocity! > 0) {
-      _showSourceSwitcher(context);
     }
   }
 
@@ -1124,6 +1142,22 @@ class _PlayerScreenState extends State<PlayerScreen>
         setState(() => _audioTracks = t);
       }
     });
+  }
+
+  void _toggleWhisperSubtitles() {
+    final source = _playSource;
+    unawaited(
+      _whisperController.toggle(streamUrl: _playUrl, headers: source.headers),
+    );
+  }
+
+  void _showWhisperSheet(BuildContext context) {
+    if (_controlsVisible) _closeControlsIfOpen();
+    PlayerDialogs.showWhisperSheet(
+      context,
+      controller: _whisperController,
+      onToggleStartStop: _toggleWhisperSubtitles,
+    );
   }
 
   KeyEventResult _onInfoPanelKey(FocusNode node, KeyEvent event) {
@@ -1695,9 +1729,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         onKey: _handleKeyPress,
         child: GestureDetector(
           onVerticalDragEnd: isAndroidMobile ? null : _onVerticalDragEnd,
-          onHorizontalDragEnd: defaultTargetPlatform == TargetPlatform.iOS
-              ? (_) => _handleBack()
-              : _onHorizontalDragEnd,
+          onHorizontalDragEnd: null,
           onTap: _toggleControlsVisibility,
           child: Scaffold(
             backgroundColor: (_hasBackend && _backend is NativePlayerBackend)
@@ -1822,11 +1854,128 @@ class _PlayerScreenState extends State<PlayerScreen>
                       ),
                     ),
                   ),
+                _buildWhisperSubtitleOverlay(),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildWhisperSubtitleOverlay() {
+    return ListenableBuilder(
+      listenable: _whisperController,
+      builder: (context, _) {
+        if (!_whisperController.isEnabled) {
+          return const SizedBox.shrink();
+        }
+        final l = AppLocalizations.of(context)!;
+        final caption = _whisperController.currentCaption;
+        final downloading = _whisperController.isDownloadingModel;
+        final pct = (_whisperController.downloadProgress * 100).round();
+        final statusText = downloading
+            ? '${l.whisperDownloading} $pct%'
+            : _whisperController.hasError
+            ? l.whisperError
+            : '${l.whisperListening} · ${_whisperController.activeLanguageBadge}';
+
+        return Positioned(
+          left: 24,
+          right: 24,
+          bottom: 26,
+          child: SafeArea(
+            top: false,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 880),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => _showWhisperSheet(context),
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: caption.isNotEmpty ? 18 : 14,
+                        vertical: caption.isNotEmpty ? 10 : 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xE610131A),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.14),
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x73000000),
+                            blurRadius: 16,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: caption.isNotEmpty
+                          ? Text(
+                              caption,
+                              textAlign: TextAlign.center,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 17.5,
+                                height: 1.35,
+                                fontWeight: FontWeight.w600,
+                                decoration: TextDecoration.none,
+                              ),
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (downloading ||
+                                    _whisperController.isTranscribing) ...[
+                                  SizedBox(
+                                    width: 13,
+                                    height: 13,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppTokens.brand,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ] else ...[
+                                  Icon(
+                                    _whisperController.hasError
+                                        ? Icons.error_outline_rounded
+                                        : Icons.closed_caption_rounded,
+                                    size: 15,
+                                    color: _whisperController.hasError
+                                        ? Colors.redAccent
+                                        : AppTokens.brand,
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                Flexible(
+                                  child: Text(
+                                    statusText,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

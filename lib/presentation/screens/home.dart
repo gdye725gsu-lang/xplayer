@@ -1,53 +1,54 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:xplayer_storekit/xplayer_storekit.dart';
-import 'package:xplayer/presentation/screens/guide_studio.dart';
-import 'package:xplayer/presentation/screens/pro_membership.dart';
-import 'package:xplayer/utils/url_utils.dart';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:permission_handler/permission_handler.dart' show openAppSettings;
+import 'package:permission_handler/permission_handler.dart'
+    show openAppSettings;
+import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:xplayer/data/models/playlist_model.dart';
-// 导入 FavoritesRepository
-import 'package:xplayer/presentation/screens/playlist.dart';
+import 'package:xplayer/localization/app_localizations.dart';
 import 'package:xplayer/presentation/screens/epg_screen.dart';
+import 'package:xplayer/presentation/screens/guide_studio.dart';
 import 'package:xplayer/presentation/screens/icloud_sync_screen.dart';
 import 'package:xplayer/presentation/screens/lan_sync_open_screen.dart';
 import 'package:xplayer/presentation/screens/lan_sync_screen.dart';
-import 'package:xplayer/presentation/widgets/recent_played_widget.dart';
 import 'package:xplayer/presentation/screens/log_center_screen.dart';
-import 'package:xplayer/utils/logger_util.dart';
-import 'package:xplayer/utils/player_settings.dart';
-import 'package:xplayer/shared/components/x_base_button.dart';
+import 'package:xplayer/presentation/screens/player.dart';
+import 'package:xplayer/presentation/screens/playlist.dart';
+import 'package:xplayer/presentation/screens/pro_membership.dart';
+import 'package:xplayer/presentation/screens/recently_played_screen.dart';
 import 'package:xplayer/presentation/widgets/bg_wrapper.dart';
-import 'package:xplayer/presentation/widgets/channel_list_widget.dart';
 import 'package:xplayer/presentation/widgets/channel_filter_dialog.dart';
+import 'package:xplayer/presentation/widgets/channel_list_widget.dart';
 import 'package:xplayer/presentation/widgets/playlist_dialog.dart';
 import 'package:xplayer/presentation/widgets/preset_source_dialog.dart';
-import 'package:xplayer/presentation/widgets/update_proxy_dialog.dart';
-import 'package:xplayer/shared/components/x_text_button.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:xplayer/providers/locale_provider.dart';
-import 'package:flutter/services.dart';
-import 'package:xplayer/shared/components/x_icon_button.dart';
-import 'package:xplayer/shared/theme/app_tokens.dart';
-import 'package:xplayer/shared/build_flags.dart';
-import 'package:xplayer/utils/dialog.dart';
-import 'package:xplayer/utils/toast.dart';
-import 'package:xplayer/providers/media_provider.dart';
-import 'package:provider/provider.dart';
-import 'package:xplayer/localization/app_localizations.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:qr_flutter/qr_flutter.dart';
-import 'package:xplayer/providers/remote_provider.dart';
-import 'package:xplayer/providers/global_provider.dart';
-import 'package:xplayer/providers/mini_player_controller.dart';
-import 'package:xplayer/presentation/screens/player.dart';
+import 'package:xplayer/presentation/widgets/recent_played_widget.dart';
 import 'package:xplayer/presentation/widgets/theme_color_dialog.dart';
+import 'package:xplayer/presentation/widgets/update_proxy_dialog.dart';
+import 'package:xplayer/providers/global_provider.dart';
+import 'package:xplayer/providers/locale_provider.dart';
+import 'package:xplayer/providers/media_provider.dart';
+import 'package:xplayer/providers/mini_player_controller.dart';
+import 'package:xplayer/providers/remote_provider.dart';
+import 'package:xplayer/shared/build_flags.dart';
+import 'package:xplayer/shared/components/dpad_escapable.dart';
+import 'package:xplayer/shared/components/x_base_button.dart';
+import 'package:xplayer/shared/components/x_icon_button.dart';
+import 'package:xplayer/shared/components/x_text_button.dart';
+import 'package:xplayer/shared/theme/app_tokens.dart';
 import 'package:xplayer/shared/theme/theme_settings.dart';
+import 'package:xplayer/utils/dialog.dart';
+import 'package:xplayer/utils/logger_util.dart';
+import 'package:xplayer/utils/player_settings.dart';
+import 'package:xplayer/utils/toast.dart';
+import 'package:xplayer/utils/url_utils.dart';
+import 'package:xplayer_storekit/xplayer_storekit.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.storeBuild = kStoreBuild});
@@ -60,6 +61,9 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode(debugLabel: 'homeSlideSearch');
+  bool _searchExpanded = false;
   String _version = 'Loading...';
   bool _importingSample = false;
 
@@ -79,6 +83,40 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       } catch (_) {}
     });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _expandSearchBar(MediaProvider mediaProvider) {
+    if (_searchController.text != mediaProvider.searchQuery) {
+      _searchController.text = mediaProvider.searchQuery;
+      _searchController.selection = TextSelection.collapsed(
+        offset: _searchController.text.length,
+      );
+    }
+    setState(() => _searchExpanded = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocusNode.requestFocus();
+    });
+  }
+
+  void _collapseSearchBar(
+    MediaProvider mediaProvider, {
+    bool clearQuery = true,
+  }) {
+    if (clearQuery &&
+        (mediaProvider.searchQuery.isNotEmpty ||
+            _searchController.text.isNotEmpty)) {
+      _searchController.clear();
+      mediaProvider.setSearchQuery('');
+    }
+    _searchFocusNode.unfocus();
+    setState(() => _searchExpanded = false);
   }
 
   Future<void> _loadVersion() async {
@@ -199,10 +237,6 @@ class _HomeScreenState extends State<HomeScreen> {
     showDialog(context: context, builder: (_) => const PresetSourceDialog());
   }
 
-  void _showSearchDialog(BuildContext context) {
-    showDialog(context: context, builder: (_) => const ChannelSearchDialog());
-  }
-
   void _showGroupDialog(BuildContext context) {
     showDialog(context: context, builder: (_) => const ChannelGroupDialog());
   }
@@ -216,7 +250,7 @@ class _HomeScreenState extends State<HomeScreen> {
     showDialog(context: context, builder: (_) => const ChannelSizeDialog());
   }
 
-  /// 右上角筛选入口图标;[active] 为 true 时右上角叠加一个选中红点。
+  /// 右上角筛选入口图标;[active] 为 true 时右上角叠加一个选中点。
   Widget _filterIcon(
     BuildContext context, {
     required IconData icon,
@@ -246,7 +280,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 color: AppTokens.brand,
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: Colors.black.withOpacity(0.45),
+                  color: Colors.black.withValues(alpha: 0.45),
                   width: 1,
                 ),
               ),
@@ -257,11 +291,124 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// 顶栏水平滑出式搜索栏（替代原弹窗式搜索框，风格对齐播放器深色玻璃胶囊）。
+  Widget _buildSlideOutSearchBar(
+    BuildContext context,
+    AppLocalizations localizations,
+    bool searchActive,
+  ) {
+    final mediaProvider = context.read<MediaProvider>();
+    final isOpen = _searchExpanded || searchActive;
+    if (searchActive &&
+        !_searchFocusNode.hasFocus &&
+        _searchController.text != mediaProvider.searchQuery) {
+      _searchController.text = mediaProvider.searchQuery;
+    }
+    final screenW = MediaQuery.of(context).size.width;
+    final expandedWidth = (screenW * 0.48).clamp(185.0, 340.0);
+    final innerWidth = expandedWidth - 4.0;
+
+    return AnimatedContainer(
+      duration: AppDurations.normal,
+      curve: Curves.easeOutCubic,
+      width: isOpen ? expandedWidth : 44.0,
+      height: 40.0,
+      margin: EdgeInsets.symmetric(horizontal: isOpen ? 4.0 : 0.0),
+      decoration: BoxDecoration(
+        color: isOpen ? AppTokens.surfaceGlass : Colors.transparent,
+        borderRadius: BorderRadius.circular(999),
+        border: isOpen
+            ? Border.all(color: AppTokens.brand.withValues(alpha: 0.50))
+            : null,
+      ),
+      clipBehavior: Clip.hardEdge,
+      child: isOpen
+          ? OverflowBox(
+              alignment: Alignment.centerRight,
+              minWidth: innerWidth,
+              maxWidth: innerWidth,
+              minHeight: 36.0,
+              maxHeight: 36.0,
+              child: SizedBox(
+                width: innerWidth,
+                height: 36.0,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 10),
+                    Icon(
+                      Icons.search_rounded,
+                      size: 18,
+                      color: AppTokens.brand,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DpadEscapable(
+                        child: TextField(
+                          key: const ValueKey('home_slide_search_input'),
+                          controller: _searchController,
+                          focusNode: _searchFocusNode,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                          ),
+                          textInputAction: TextInputAction.search,
+                          onChanged: (value) =>
+                              mediaProvider.setSearchQuery(value),
+                          onSubmitted: (_) {
+                            if (_searchController.text.trim().isEmpty) {
+                              _collapseSearchBar(mediaProvider);
+                            }
+                          },
+                          decoration: InputDecoration(
+                            hintText: localizations.searchChannelsHint,
+                            hintStyle: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 13,
+                            ),
+                            isDense: true,
+                            border: InputBorder.none,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('home_slide_search_close'),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      tooltip: localizations.cancel,
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: Colors.white70,
+                      ),
+                      onPressed: () => _collapseSearchBar(mediaProvider),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : Center(
+              child: _filterIcon(
+                context,
+                icon: Icons.search,
+                tooltip: localizations.search,
+                active: false,
+                onPressed: () => _expandSearchBar(mediaProvider),
+              ),
+            ),
+    );
+  }
+
   void _showLanguageSwitcher(
     BuildContext context,
     LocaleProvider localeProvider,
   ) {
-    List<Map<String, dynamic>> languageItems = [
+    final languageItems = <Map<String, dynamic>>[
       {'label': '中文', 'value': 'zh'},
       {'label': 'English', 'value': 'en'},
     ];
@@ -283,17 +430,27 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   ChildCallback animeContainer(Widget child) {
-    final theme = Theme.of(context);
-
     return (isFocused) {
-      return isFocused
-          ? Container(color: theme.primaryColor, child: child)
-          : child;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+        child: AnimatedContainer(
+          duration: AppDurations.fast,
+          decoration: BoxDecoration(
+            color: isFocused
+                ? AppTokens.brand.withValues(alpha: 0.20)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+            border: isFocused
+                ? Border.all(color: AppTokens.brand.withValues(alpha: 0.65))
+                : null,
+          ),
+          child: child,
+        ),
+      );
     };
   }
 
   /// 返回键退出二次确认(App 与 TV 共用系统返回键)。
-  /// 抽屉打开时优先关抽屉,不弹退出框。
   Future<bool> _confirmExit(BuildContext context) async {
     final l = AppLocalizations.of(context)!;
     final result = await showDialog<bool>(
@@ -326,21 +483,31 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// 抽屉分组标题。
   Widget _drawerSectionHeader(String title) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-    child: Text(
-      title.toUpperCase(),
-      style: const TextStyle(
-        color: Colors.white38,
-        fontSize: 11,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 1.0,
-      ),
+    padding: const EdgeInsets.fromLTRB(18, 16, 16, 4),
+    child: Row(
+      children: [
+        Container(
+          width: 3,
+          height: 11,
+          decoration: BoxDecoration(
+            color: AppTokens.brand.withValues(alpha: 0.75),
+            borderRadius: BorderRadius.circular(999),
+          ),
+        ),
+        const SizedBox(width: 7),
+        Text(
+          title.toUpperCase(),
+          style: const TextStyle(
+            color: Colors.white54,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.9,
+          ),
+        ),
+      ],
     ),
   );
 
-  /// 菜单键:若有小窗续播,回到该频道全屏(复用小窗后端,不重连)。
-  /// TV 遥控器够不到悬浮小窗(浮层在路由焦点域之外),用菜单键作为"回到在播"入口;
-  /// 返回键则回归本职(退出),不再被拦截。
   void _resumeMini(BuildContext context) {
     final mini = Provider.of<MiniPlayerController>(context, listen: false);
     if (!mini.hasMini) return;
@@ -359,7 +526,6 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return CallbackShortcuts(
       bindings: {
-        // 菜单键 → 回到正在小窗续播的频道(不占用返回键)
         const SingleActivator(LogicalKeyboardKey.contextMenu): () =>
             _resumeMini(context),
       },
@@ -367,10 +533,14 @@ class _HomeScreenState extends State<HomeScreen> {
         canPop: false,
         onPopInvokedWithResult: (didPop, result) async {
           if (didPop) return;
-          // 抽屉开着先关抽屉
           final scaffold = _scaffoldKey.currentState;
           if (scaffold != null && scaffold.isDrawerOpen) {
             scaffold.closeDrawer();
+            return;
+          }
+          final mp = context.read<MediaProvider>();
+          if (_searchExpanded || mp.searchQuery.isNotEmpty) {
+            _collapseSearchBar(mp);
             return;
           }
           if (await _confirmExit(context)) {
@@ -388,7 +558,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return BgWrapper(
       child: Scaffold(
-        // 背景由 BgWrapper 统一提供(单层遮罩);此处透明,避免二次叠加导致背景过暗/消失
         backgroundColor: Colors.transparent,
         key: _scaffoldKey,
         appBar: AppBar(
@@ -402,25 +571,35 @@ class _HomeScreenState extends State<HomeScreen> {
               _scaffoldKey.currentState?.openDrawer();
             },
           ),
-          automaticallyImplyLeading: false, // 确保不会添加默认的返回按钮
+          automaticallyImplyLeading: false,
           title: Selector<MediaProvider, (bool, String)>(
             selector: (_, mp) =>
                 (mp.isTesting, mp.isTesting ? mp.testProgressText : ''),
             builder: (context, state, _) {
               final (testing, progressText) = state;
               if (testing) {
-                return Text(
-                  '${localizations.testing}: $progressText',
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTokens.surfaceGlass,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppTokens.borderSubtle),
+                  ),
+                  child: Text(
+                    '${localizations.testing}: $progressText',
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                  ),
                 );
               }
-              return const Text('');
+              return const SizedBox.shrink();
             },
           ),
-          elevation: 0, // 移除阴影
-          backgroundColor: Colors.transparent, // 使背景透明
+          elevation: 0,
+          backgroundColor: Colors.transparent,
           actions: [
-            // 搜索 / 分组:独立入口(有频道时才显示;显示大小已移到侧边栏)
             Selector<MediaProvider, (bool, bool, bool, bool, bool, bool)>(
               selector: (_, mp) => (
                 mp.channels.isNotEmpty,
@@ -443,12 +622,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 return Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _filterIcon(
+                    _buildSlideOutSearchBar(
                       context,
-                      icon: Icons.search,
-                      tooltip: localizations.search,
-                      active: searchActive,
-                      onPressed: () => _showSearchDialog(context),
+                      localizations,
+                      searchActive,
                     ),
                     if (hasGroups)
                       _filterIcon(
@@ -458,7 +635,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         active: groupActive,
                         onPressed: () => _showGroupDialog(context),
                       ),
-                    // 测速后才出现:隐藏无法播放的频道(可恢复)
                     if (hasTests)
                       _filterIcon(
                         context,
@@ -478,7 +654,6 @@ class _HomeScreenState extends State<HomeScreen> {
               builder: (context, testing, _) {
                 final mediaProvider = context.read<MediaProvider>();
                 if (testing) {
-                  // 测试中显示取消按钮
                   return XIconButton(
                     icon: Icons.cancel,
                     hoverBgOnly: true,
@@ -489,7 +664,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                   );
                 } else {
-                  // 未测试显示测试按钮
                   return XIconButton(
                     icon: Icons.speed,
                     hoverBgOnly: true,
@@ -510,22 +684,30 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         drawer: Drawer(
-          backgroundColor: const Color.fromRGBO(34, 34, 34, 1),
+          backgroundColor: AppTokens.surfacePanel,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.horizontal(right: Radius.circular(20)),
+            side: BorderSide(color: AppTokens.borderSubtle),
+          ),
           child: SafeArea(
             child: ListView(
-              padding: EdgeInsets.zero,
+              padding: const EdgeInsets.only(bottom: 16),
               children: <Widget>[
                 // 顶部品牌头:logo + 名称 + 版本
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(18, 20, 18, 14),
                   child: Row(
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
+                      Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: AppTokens.borderSubtle),
+                        ),
+                        clipBehavior: Clip.antiAlias,
                         child: Image.asset(
                           'assets/images/mini-logo.png',
-                          width: 40,
-                          height: 40,
+                          width: 42,
+                          height: 42,
                           fit: BoxFit.cover,
                         ),
                       ),
@@ -538,8 +720,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               'XPlayer',
                               style: TextStyle(
                                 color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w600,
+                                fontSize: 19,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                             Text(
@@ -555,7 +737,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                 ),
-                const Divider(color: Colors.white24, height: 1),
+                const Divider(color: AppTokens.borderSubtle, height: 1),
                 if (isAppleMembershipBuild)
                   ListTile(
                     leading: Icon(
@@ -576,16 +758,169 @@ class _HomeScreenState extends State<HomeScreen> {
                       );
                     },
                   ),
-                ListTile(
-                  leading: const Icon(
-                    Icons.video_library_outlined,
-                    color: Colors.white,
+
+                // ========== 1. 源与节目单（含迁移至此的「最近播放」） ==========
+                _drawerSectionHeader(localizations.drawerSecSources),
+                Consumer<MediaProvider>(
+                  builder: (BuildContext context2, mediaProvider, _) {
+                    final playlist = [
+                      Playlist(name: localizations.favorites, url: '', id: -1),
+                      ...mediaProvider.playlists,
+                    ];
+
+                    return XBaseButton(
+                      child: animeContainer(
+                        ListTile(
+                          leading: const Icon(
+                            Icons.playlist_play_rounded,
+                            color: Colors.white,
+                          ),
+                          title: Text(
+                            mediaProvider.currentPlaylistId == -1
+                                ? localizations.favorites
+                                : mediaProvider.currentPlaylist.name,
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                        ),
+                      ),
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        DialogUtils.showOptionsDialog(
+                          context,
+                          options: playlist
+                              .map(
+                                (playlist) => {
+                                  'label': playlist.name,
+                                  'value': playlist.id.toString(),
+                                },
+                              )
+                              .toList(),
+                          onOptionSelected:
+                              (Map<String, dynamic> selectedOption) async {
+                                final id = selectedOption['value'];
+                                if (id != '-1') {
+                                  showToast(localizations.updatingChannels);
+                                }
+
+                                final prefs =
+                                    await SharedPreferences.getInstance();
+                                prefs.setString('lastSelectedPlaylistId', id);
+
+                                await mediaProvider.updateCurrentPlaylist(
+                                  int.parse(id),
+                                );
+                              },
+                          currentId: mediaProvider.currentPlaylistId.toString(),
+                          title: localizations.selectPlaylist,
+                        );
+                      },
+                    );
+                  },
+                ),
+                XBaseButton(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const PlaylistListScreen(),
+                      ),
+                    );
+                  },
+                  child: animeContainer(
+                    ListTile(
+                      leading: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                      ),
+                      title: Text(
+                        localizations.playlist,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
                   ),
-                  title: Text(
-                    localizations.proStudio,
-                    style: const TextStyle(color: Colors.white),
+                ),
+                Selector<MediaProvider, int>(
+                  selector: (_, mp) => mp.recentChannels.length,
+                  builder: (_, recentCount, __) => XBaseButton(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const RecentlyPlayedScreen(),
+                        ),
+                      );
+                    },
+                    child: animeContainer(
+                      ListTile(
+                        leading: const Icon(
+                          Icons.history_rounded,
+                          color: Colors.white,
+                        ),
+                        title: Text(
+                          localizations.recentlyPlayed,
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                        trailing: recentCount > 0
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppTokens.brand.withValues(
+                                    alpha: 0.18,
+                                  ),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '$recentCount',
+                                  style: TextStyle(
+                                    color: AppTokens.brand,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
                   ),
-                  onTap: () {
+                ),
+                XBaseButton(
+                  child: animeContainer(
+                    ListTile(
+                      leading: const Icon(
+                        Icons.calendar_view_day_rounded,
+                        color: Colors.white,
+                      ),
+                      title: Text(
+                        localizations.epg,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const EpgScreen()),
+                    );
+                  },
+                ),
+                XBaseButton(
+                  child: animeContainer(
+                    ListTile(
+                      leading: const Icon(
+                        Icons.video_library_outlined,
+                        color: Colors.white,
+                      ),
+                      title: Text(
+                        localizations.proStudio,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ),
+                  onPressed: () {
                     Navigator.pop(context);
                     Navigator.push(
                       context,
@@ -595,6 +930,295 @@ class _HomeScreenState extends State<HomeScreen> {
                     );
                   },
                 ),
+                XBaseButton(
+                  child: animeContainer(
+                    ListTile(
+                      leading: const Icon(
+                        Icons.refresh_rounded,
+                        color: Colors.white,
+                      ),
+                      title: Text(
+                        localizations.refreshChannels,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ),
+                  onPressed: () async {
+                    Navigator.of(context).pop();
+                    try {
+                      showToast(localizations.updatingChannels);
+                      final mediaProvider = Provider.of<MediaProvider>(
+                        context,
+                        listen: false,
+                      );
+                      await mediaProvider.refreshChannels();
+                      showToast(localizations.channelsUpdatedSuccessfully);
+                    } catch (e, s) {
+                      Logger.error('刷新频道失败: $e', e, s);
+                      showToast(
+                        localizations.channelsUpdateFailed(e.toString()),
+                      );
+                    }
+                  },
+                ),
+                XBaseButton(
+                  child: animeContainer(
+                    ListTile(
+                      leading: const Icon(
+                        Icons.event_note_rounded,
+                        color: Colors.white,
+                      ),
+                      title: Text(
+                        localizations.refreshProgrammes,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ),
+                  onPressed: () async {
+                    Navigator.of(context).pop();
+                    try {
+                      final mediaProvider = Provider.of<MediaProvider>(
+                        context,
+                        listen: false,
+                      );
+                      await mediaProvider.refreshProgrammes();
+                      showToast(localizations.programmesUpdatedSuccessfully);
+                    } catch (e, s) {
+                      Logger.error('刷新节目单失败: $e', e, s);
+                      showToast(
+                        localizations.programmesUpdateFailed(e.toString()),
+                      );
+                    }
+                  },
+                ),
+                if (!widget.storeBuild)
+                  XBaseButton(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      _showPresetSources(context);
+                    },
+                    child: animeContainer(
+                      ListTile(
+                        leading: const Icon(
+                          Icons.recommend_rounded,
+                          color: Colors.white,
+                        ),
+                        title: Text(
+                          localizations.recommendedSources,
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ),
+                XBaseButton(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    _showAutoRefreshDialog(context);
+                  },
+                  child: animeContainer(
+                    ListTile(
+                      leading: const Icon(
+                        Icons.autorenew_rounded,
+                        color: Colors.white,
+                      ),
+                      title: Text(
+                        localizations.autoRefreshOnLaunch,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ),
+
+                // ========== 2. 播放 ==========
+                _drawerSectionHeader(localizations.drawerSecPlayback),
+                if (!Platform.isAndroid)
+                  ValueListenableBuilder<bool>(
+                    valueListenable: useSurfaceView,
+                    builder: (_, surface, __) => ListTile(
+                      leading: const Icon(Icons.hd, color: Colors.white),
+                      title: Text(
+                        '${localizations.renderMode}: ${surface ? "SurfaceView" : "Texture"}',
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                      subtitle: Text(
+                        localizations.renderModeHint,
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 11,
+                        ),
+                      ),
+                      trailing: Switch(
+                        value: surface,
+                        onChanged: (v) => setUseSurfaceView(v),
+                      ),
+                    ),
+                  ),
+                if (Platform.isAndroid)
+                  ValueListenableBuilder<bool>(
+                    valueListenable: useNativeEngine,
+                    builder: (_, on, __) => ListTile(
+                      leading: const Icon(Icons.memory, color: Colors.white),
+                      title: Text(
+                        localizations.playerEngine,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                      subtitle: Text(
+                        on
+                            ? localizations.playerEngineNative
+                            : localizations.playerEngineVideoPlayer,
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 11,
+                        ),
+                      ),
+                      trailing: Switch(
+                        value: on,
+                        onChanged: (v) => setUseNativeEngine(v),
+                      ),
+                    ),
+                  ),
+                ValueListenableBuilder<bool>(
+                  valueListenable: miniPlayerOnExit,
+                  builder: (_, on, __) => ListTile(
+                    leading: const Icon(
+                      Icons.picture_in_picture_alt,
+                      color: Colors.white,
+                    ),
+                    title: Text(
+                      localizations.miniPlayerOnExit,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    subtitle: Text(
+                      localizations.miniPlayerOnExitHint,
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 11,
+                      ),
+                    ),
+                    trailing: Switch(
+                      value: on,
+                      onChanged: (v) => setMiniPlayerOnExit(v),
+                    ),
+                  ),
+                ),
+                if (Platform.isAndroid)
+                  Consumer<GlobalProvider>(
+                    builder: (context, g, _) {
+                      if (g.isTV) return const SizedBox.shrink();
+                      return ValueListenableBuilder<bool>(
+                        valueListenable: pipOnLeave,
+                        builder: (_, on, __) => ListTile(
+                          leading: const Icon(
+                            Icons.picture_in_picture,
+                            color: Colors.white,
+                          ),
+                          title: Text(
+                            localizations.pipOnLeave,
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                          subtitle: Text(
+                            localizations.pipOnLeaveHint,
+                            style: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 11,
+                            ),
+                          ),
+                          trailing: Switch(
+                            value: on,
+                            onChanged: (v) => setPipOnLeave(v),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+
+                // ========== 3. 界面 ==========
+                _drawerSectionHeader(localizations.drawerSecInterface),
+                XBaseButton(
+                  child: animeContainer(
+                    ListTile(
+                      leading: const Icon(
+                        Icons.photo_size_select_large,
+                        color: Colors.white,
+                      ),
+                      title: Text(
+                        localizations.itemSize,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    _showSizeDialog(context);
+                  },
+                ),
+                ValueListenableBuilder<Color>(
+                  valueListenable: themeColor,
+                  builder: (_, color, __) => XBaseButton(
+                    child: animeContainer(
+                      ListTile(
+                        leading: const Icon(Icons.palette, color: Colors.white),
+                        title: Text(
+                          localizations.themeColor,
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                        trailing: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            color: color,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white24),
+                          ),
+                        ),
+                      ),
+                    ),
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      showDialog(
+                        context: context,
+                        builder: (_) => const ThemeColorDialog(),
+                      );
+                    },
+                  ),
+                ),
+                ValueListenableBuilder<bool>(
+                  valueListenable: showFavoritesRow,
+                  builder: (_, on, __) => ListTile(
+                    leading: const Icon(Icons.favorite, color: Colors.white),
+                    title: Text(
+                      localizations.showFavoritesOnHome,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    trailing: Switch(
+                      value: on,
+                      onChanged: (v) => setShowFavoritesRow(v),
+                    ),
+                  ),
+                ),
+                XBaseButton(
+                  child: animeContainer(
+                    ListTile(
+                      leading: const Icon(Icons.language, color: Colors.white),
+                      title: Text(
+                        Localizations.localeOf(context).languageCode == 'zh'
+                            ? '中文'
+                            : 'English',
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ),
+                  onPressed: () async {
+                    Navigator.of(context).pop();
+                    if (Platform.isIOS) {
+                      await openAppSettings();
+                    } else {
+                      _showLanguageSwitcher(context, localeProvider);
+                    }
+                  },
+                ),
+
+                // ========== 4. 多端与跨设备同步（已下移） ==========
                 _drawerSectionHeader(localizations.drawerSecSync),
                 if (isAppleSyncPlatform)
                   XBaseButton(
@@ -681,405 +1305,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     );
                   },
                 ),
-                _drawerSectionHeader(localizations.drawerSecSources),
-                Consumer<MediaProvider>(
-                  builder: (BuildContext context2, mediaProvider, _) {
-                    final playlist = [
-                      Playlist(name: localizations.favorites, url: '', id: -1),
-                      ...mediaProvider.playlists,
-                    ];
 
-                    return XBaseButton(
-                      child: animeContainer(
-                        ListTile(
-                          leading: const Icon(
-                            Icons.playlist_play,
-                            color: Colors.white,
-                          ),
-                          title: Text(
-                            mediaProvider.currentPlaylistId == -1
-                                ? localizations.favorites
-                                : mediaProvider.currentPlaylist.name,
-                            style: const TextStyle(color: Colors.white),
-                          ),
-                        ),
-                      ),
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        DialogUtils.showOptionsDialog(
-                          context,
-                          options: playlist
-                              .map(
-                                (playlist) => {
-                                  'label': playlist.name,
-                                  'value': playlist.id.toString(),
-                                },
-                              )
-                              .toList(),
-                          onOptionSelected:
-                              (Map<String, dynamic> selectedOption) async {
-                                final id = selectedOption['value'];
-                                if (id != '-1') {
-                                  showToast(localizations.updatingChannels);
-                                }
-
-                                final prefs =
-                                    await SharedPreferences.getInstance();
-                                prefs.setString('lastSelectedPlaylistId', id);
-
-                                await mediaProvider.updateCurrentPlaylist(
-                                  int.parse(id),
-                                );
-                              },
-                          currentId: mediaProvider.currentPlaylistId.toString(),
-                          title: localizations.selectPlaylist,
-                        );
-                      },
-                    );
-                  },
-                ),
-                XBaseButton(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const PlaylistListScreen(),
-                      ),
-                    );
-                  },
-                  child: animeContainer(
-                    ListTile(
-                      leading: const Icon(
-                        Icons.play_arrow,
-                        color: Colors.white,
-                      ),
-                      title: Text(
-                        localizations.playlist,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ),
-                XBaseButton(
-                  child: animeContainer(
-                    ListTile(
-                      leading: const Icon(Icons.refresh, color: Colors.white),
-                      title: Text(
-                        localizations.refreshChannels,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                  onPressed: () async {
-                    Navigator.of(context).pop();
-                    try {
-                      showToast(localizations.updatingChannels);
-                      final mediaProvider = Provider.of<MediaProvider>(
-                        context,
-                        listen: false,
-                      );
-                      await mediaProvider.refreshChannels();
-                      showToast(localizations.channelsUpdatedSuccessfully);
-                    } catch (e, s) {
-                      Logger.error('刷新频道失败: $e', e, s);
-                      showToast(
-                        localizations.channelsUpdateFailed(e.toString()),
-                      );
-                    }
-                  },
-                ),
-                XBaseButton(
-                  child: animeContainer(
-                    ListTile(
-                      leading: const Icon(
-                        Icons.calendar_view_day,
-                        color: Colors.white,
-                      ),
-                      title: Text(
-                        localizations.epg,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const EpgScreen()),
-                    );
-                  },
-                ),
-                XBaseButton(
-                  child: animeContainer(
-                    ListTile(
-                      leading: const Icon(
-                        Icons.event_note,
-                        color: Colors.white,
-                      ),
-                      title: Text(
-                        localizations.refreshProgrammes,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                  onPressed: () async {
-                    Navigator.of(context).pop();
-                    try {
-                      final mediaProvider = Provider.of<MediaProvider>(
-                        context,
-                        listen: false,
-                      );
-                      await mediaProvider.refreshProgrammes();
-                      showToast(localizations.programmesUpdatedSuccessfully);
-                    } catch (e, s) {
-                      Logger.error('刷新节目单失败: $e', e, s);
-                      showToast(
-                        localizations.programmesUpdateFailed(e.toString()),
-                      );
-                    }
-                  },
-                ),
-                if (!widget.storeBuild)
-                  XBaseButton(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      _showPresetSources(context);
-                    },
-                    child: animeContainer(
-                      ListTile(
-                        leading: const Icon(
-                          Icons.recommend,
-                          color: Colors.white,
-                        ),
-                        title: Text(
-                          localizations.recommendedSources,
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                      ),
-                    ),
-                  ),
-                XBaseButton(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    _showAutoRefreshDialog(context);
-                  },
-                  child: animeContainer(
-                    ListTile(
-                      leading: const Icon(Icons.autorenew, color: Colors.white),
-                      title: Text(
-                        localizations.autoRefreshOnLaunch,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ),
-                _drawerSectionHeader(localizations.drawerSecPlayback),
-                // 渲染模式开关:SurfaceView(platformView)/ 纹理。仅非 Android 显示 ——
-                // Android 的清晰度走「播放引擎=原生」(见下),且全局透明下 platformView 会卡;
-                // iOS/macOS(avfoundation 支持 platformView)保留此选项。
-                if (!Platform.isAndroid)
-                  ValueListenableBuilder<bool>(
-                    valueListenable: useSurfaceView,
-                    builder: (_, surface, __) => ListTile(
-                      leading: const Icon(Icons.hd, color: Colors.white),
-                      title: Text(
-                        '${localizations.renderMode}: ${surface ? "SurfaceView" : "Texture"}',
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      subtitle: Text(
-                        localizations.renderModeHint,
-                        style: const TextStyle(
-                          color: Colors.white54,
-                          fontSize: 11,
-                        ),
-                      ),
-                      trailing: Switch(
-                        value: surface,
-                        onChanged: (v) => setUseSurfaceView(v),
-                      ),
-                    ),
-                  ),
-                // 播放引擎开关:原生(SurfaceView,硬件 VPP)/ video_player。仅 Android。
-                if (Platform.isAndroid)
-                  ValueListenableBuilder<bool>(
-                    valueListenable: useNativeEngine,
-                    builder: (_, on, __) => ListTile(
-                      leading: const Icon(Icons.memory, color: Colors.white),
-                      title: Text(
-                        localizations.playerEngine,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      subtitle: Text(
-                        on
-                            ? localizations.playerEngineNative
-                            : localizations.playerEngineVideoPlayer,
-                        style: const TextStyle(
-                          color: Colors.white54,
-                          fontSize: 11,
-                        ),
-                      ),
-                      trailing: Switch(
-                        value: on,
-                        onChanged: (v) => setUseNativeEngine(v),
-                      ),
-                    ),
-                  ),
-                // 返回首页小窗续播开关(全平台免费)
-                ValueListenableBuilder<bool>(
-                  valueListenable: miniPlayerOnExit,
-                  builder: (_, on, __) => ListTile(
-                    leading: const Icon(
-                      Icons.picture_in_picture_alt,
-                      color: Colors.white,
-                    ),
-                    title: Text(
-                      localizations.miniPlayerOnExit,
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                    subtitle: Text(
-                      localizations.miniPlayerOnExitHint,
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 11,
-                      ),
-                    ),
-                    trailing: Switch(
-                      value: on,
-                      onChanged: (v) => setMiniPlayerOnExit(v),
-                    ),
-                  ),
-                ),
-                // 回桌面系统画中画开关(仅 Android 手机/平板;TV 无系统 PiP,隐藏)
-                if (Platform.isAndroid)
-                  Consumer<GlobalProvider>(
-                    builder: (context, g, _) {
-                      if (g.isTV) return const SizedBox.shrink();
-                      return ValueListenableBuilder<bool>(
-                        valueListenable: pipOnLeave,
-                        builder: (_, on, __) => ListTile(
-                          leading: const Icon(
-                            Icons.picture_in_picture,
-                            color: Colors.white,
-                          ),
-                          title: Text(
-                            localizations.pipOnLeave,
-                            style: const TextStyle(color: Colors.white),
-                          ),
-                          subtitle: Text(
-                            localizations.pipOnLeaveHint,
-                            style: const TextStyle(
-                              color: Colors.white54,
-                              fontSize: 11,
-                            ),
-                          ),
-                          trailing: Switch(
-                            value: on,
-                            onChanged: (v) => setPipOnLeave(v),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                _drawerSectionHeader(localizations.drawerSecInterface),
-                XBaseButton(
-                  child: animeContainer(
-                    ListTile(
-                      leading: const Icon(
-                        Icons.photo_size_select_large,
-                        color: Colors.white,
-                      ),
-                      title: Text(
-                        localizations.itemSize,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    _showSizeDialog(context);
-                  },
-                ),
-                // 主题强调色:色块 trailing 实时反映当前色
-                ValueListenableBuilder<Color>(
-                  valueListenable: themeColor,
-                  builder: (_, color, __) => XBaseButton(
-                    child: animeContainer(
-                      ListTile(
-                        leading: const Icon(Icons.palette, color: Colors.white),
-                        title: Text(
-                          localizations.themeColor,
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                        trailing: Container(
-                          width: 24,
-                          height: 24,
-                          decoration: BoxDecoration(
-                            color: color,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                    ),
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      showDialog(
-                        context: context,
-                        builder: (_) => const ThemeColorDialog(),
-                      );
-                    },
-                  ),
-                ),
-                // 首页「最近播放」模块显示开关
-                ValueListenableBuilder<bool>(
-                  valueListenable: showRecentModule,
-                  builder: (_, on, __) => ListTile(
-                    leading: const Icon(Icons.history, color: Colors.white),
-                    title: Text(
-                      localizations.showRecentOnHome,
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                    trailing: Switch(
-                      value: on,
-                      onChanged: (v) => setShowRecentModule(v),
-                    ),
-                  ),
-                ),
-                // 首页「收藏」行显示开关
-                ValueListenableBuilder<bool>(
-                  valueListenable: showFavoritesRow,
-                  builder: (_, on, __) => ListTile(
-                    leading: const Icon(Icons.favorite, color: Colors.white),
-                    title: Text(
-                      localizations.showFavoritesOnHome,
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                    trailing: Switch(
-                      value: on,
-                      onChanged: (v) => setShowFavoritesRow(v),
-                    ),
-                  ),
-                ),
-                XBaseButton(
-                  child: animeContainer(
-                    ListTile(
-                      leading: const Icon(Icons.language, color: Colors.white),
-                      title: Text(
-                        Localizations.localeOf(context).languageCode == 'zh'
-                            ? '中文'
-                            : 'English',
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                  onPressed: () async {
-                    Navigator.of(context).pop();
-                    if (Platform.isIOS) {
-                      await openAppSettings();
-                    } else {
-                      _showLanguageSwitcher(context, localeProvider);
-                    }
-                  },
-                ),
+                // ========== 5. 诊断与系统 ==========
                 _drawerSectionHeader(localizations.drawerSecSystem),
                 XBaseButton(
                   child: animeContainer(
@@ -1124,6 +1351,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
+
+                // ========== 6. 关于 ==========
                 _drawerSectionHeader(localizations.drawerSecAbout),
                 XBaseButton(
                   child: animeContainer(
@@ -1140,7 +1369,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   onPressed: () async {
                     const url = 'https://github.com/gdye725gsu-lang/xplayer';
-                    // TV 无浏览器,launchUrl 无效 → 弹窗显示地址供手机/电脑访问;其余打开浏览器。
                     final isTV = Provider.of<GlobalProvider>(
                       context,
                       listen: false,
@@ -1165,12 +1393,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                               ),
                               const SizedBox(height: 16),
-                              // 二维码:手机扫码直达;白底保证暗色弹窗下可识别
                               Container(
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: QrImageView(
                                   data: url,
@@ -1234,70 +1461,108 @@ class _HomeScreenState extends State<HomeScreen> {
                   );
                 } else if (mediaProvider.channels.isEmpty) {
                   return Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(
-                          Icons.search_off,
-                          color: Colors.white,
-                          size: 60,
-                        ),
-                        Text(
-                          localizations.noChannelsFound,
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                        const SizedBox(height: 16.0),
-                        SizedBox(
-                          width: 200,
-                          child: XTextButton(
-                            text: localizations.refreshChannels,
-                            type: XTextButtonType.primary,
-                            onPressed: () async {
-                              try {
-                                showToast(localizations.updatingChannels);
-                                await mediaProvider.refreshChannels();
-                                showToast(
-                                  localizations.channelsUpdatedSuccessfully,
-                                );
-                              } catch (e, s) {
-                                Logger.error('刷新频道失败: $e', e, s);
-                                showToast(
-                                  localizations.channelsUpdateFailed(
-                                    e.toString(),
-                                  ),
-                                );
-                              }
-                            },
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 360),
+                      margin: const EdgeInsets.all(24),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 28,
+                        vertical: 30,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTokens.surfaceGlass,
+                        borderRadius: BorderRadius.circular(AppDimens.radiusXl),
+                        border: Border.all(color: AppTokens.borderSubtle),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.search_off_rounded,
+                            color: AppTokens.brand,
+                            size: 48,
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 12),
+                          Text(
+                            localizations.noChannelsFound,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 18.0),
+                          SizedBox(
+                            width: 200,
+                            child: XTextButton(
+                              text: localizations.refreshChannels,
+                              type: XTextButtonType.primary,
+                              onPressed: () async {
+                                try {
+                                  showToast(localizations.updatingChannels);
+                                  await mediaProvider.refreshChannels();
+                                  showToast(
+                                    localizations.channelsUpdatedSuccessfully,
+                                  );
+                                } catch (e, s) {
+                                  Logger.error('刷新频道失败: $e', e, s);
+                                  showToast(
+                                    localizations.channelsUpdateFailed(
+                                      e.toString(),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 } else {
                   final filtered = mediaProvider.filteredChannels;
                   if (filtered.isEmpty) {
-                    // 搜索/分组无结果(原始频道非空)
                     return Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.search_off,
-                            color: Colors.white,
-                            size: 60,
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 340),
+                        margin: const EdgeInsets.all(24),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 28,
+                          vertical: 28,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTokens.surfaceGlass,
+                          borderRadius: BorderRadius.circular(
+                            AppDimens.radiusXl,
                           ),
-                          Text(
-                            localizations.noChannelsFound,
-                            style: const TextStyle(color: Colors.white),
-                          ),
-                        ],
+                          border: Border.all(color: AppTokens.borderSubtle),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.search_off_rounded,
+                              color: AppTokens.brand,
+                              size: 46,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              localizations.noChannelsFound,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     );
                   }
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const RecentPlayedWidget(),
                       const FavoritesRowWidget(),
                       const AllChannelsHeader(),
                       Expanded(
@@ -1318,8 +1583,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-/// 首页无播放列表时的首启空态引导：明确「纯净 M3U 播放器」预期、显式粘贴导入、
-/// 商店包一键体验示例测试源，以及非商店包推荐源与跨设备云端快照入口。
+/// 首页无播放列表时的首启空态引导（采用播放器一致的深色毛玻璃卡片视觉）。
 class HomeEmptyState extends StatelessWidget {
   const HomeEmptyState({
     super.key,
@@ -1352,11 +1616,18 @@ class HomeEmptyState extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
+            padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
             decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.42),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: Colors.white12),
+              color: AppTokens.surfaceGlass,
+              borderRadius: BorderRadius.circular(AppDimens.radiusXl),
+              border: Border.all(color: AppTokens.borderSubtle),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x80000000),
+                  blurRadius: 24,
+                  offset: Offset(0, 8),
+                ),
+              ],
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1364,11 +1635,11 @@ class HomeEmptyState extends StatelessWidget {
               children: [
                 Center(
                   child: Container(
-                    width: 52,
-                    height: 52,
+                    width: 56,
+                    height: 56,
                     decoration: BoxDecoration(
                       color: AppTokens.brand.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                       border: Border.all(
                         color: AppTokens.brand.withValues(alpha: 0.45),
                       ),
@@ -1449,9 +1720,9 @@ class HomeEmptyState extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.06),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white12),
+                      color: Colors.white.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppTokens.borderSubtle),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1463,7 +1734,9 @@ class HomeEmptyState extends StatelessWidget {
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.white,
                             disabledForegroundColor: Colors.white54,
-                            side: const BorderSide(color: Colors.white30),
+                            side: const BorderSide(
+                              color: AppTokens.borderSubtle,
+                            ),
                             minimumSize: const Size.fromHeight(42),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(10),

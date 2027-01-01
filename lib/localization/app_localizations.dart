@@ -905,13 +905,13 @@ abstract class AppLocalizations {
   /// No description provided for @hintChannelList.
   ///
   /// In en, this message translates to:
-  /// **'Channel list: ← or swipe left'**
+  /// **'Channel list: ← or control bar'**
   String get hintChannelList;
 
   /// No description provided for @hintSwitchSource.
   ///
   /// In en, this message translates to:
-  /// **'Switch source: → or swipe right'**
+  /// **'Switch source: → or control bar'**
   String get hintSwitchSource;
 
   /// No description provided for @hintMenu.
@@ -2089,6 +2089,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'XPlayer Demo'**
   String get emptySamplePlaylistName;
+
+  /// No description provided for @noRecentChannels.
+  ///
+  /// In en, this message translates to:
+  /// **'No recently played channels yet'**
+  String get noRecentChannels;
+
+  /// No description provided for @clearHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear History'**
+  String get clearHistory;
+
+  /// No description provided for @whisperAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles'**
+  String get whisperAction;
+
+  /// No description provided for @whisperTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'whisper.cpp Voice-to-Text'**
+  String get whisperTitle;
+
+  /// No description provided for @whisperStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start Voice-to-Text'**
+  String get whisperStart;
+
+  /// No description provided for @whisperStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop Voice-to-Text'**
+  String get whisperStop;
+
+  /// No description provided for @whisperLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'Recognition Language'**
+  String get whisperLanguage;
+
+  /// No description provided for @whisperLangAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto Detect'**
+  String get whisperLangAuto;
+
+  /// No description provided for @whisperTranslateToEn.
+  ///
+  /// In en, this message translates to:
+  /// **'Translate to English'**
+  String get whisperTranslateToEn;
+
+  /// No description provided for @whisperModel.
+  ///
+  /// In en, this message translates to:
+  /// **'GGML Model'**
+  String get whisperModel;
+
+  /// No description provided for @whisperModelTiny.
+  ///
+  /// In en, this message translates to:
+  /// **'ggml-tiny (Fast, ~75 MB)'**
+  String get whisperModelTiny;
+
+  /// No description provided for @whisperModelBase.
+  ///
+  /// In en, this message translates to:
+  /// **'ggml-base (Balanced, ~142 MB)'**
+  String get whisperModelBase;
+
+  /// No description provided for @whisperDownloadModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Model'**
+  String get whisperDownloadModel;
+
+  /// No description provided for @whisperDownloading.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading GGML model…'**
+  String get whisperDownloading;
+
+  /// No description provided for @whisperListening.
+  ///
+  /// In en, this message translates to:
+  /// **'whisper.cpp listening'**
+  String get whisperListening;
+
+  /// No description provided for @whisperReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Model ready'**
+  String get whisperReady;
+
+  /// No description provided for @whisperServerOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote whisper.cpp Server (Optional)'**
+  String get whisperServerOptional;
+
+  /// No description provided for @whisperError.
+  ///
+  /// In en, this message translates to:
+  /// **'whisper.cpp recognition unavailable'**
+  String get whisperError;
 }
 
 class _AppLocalizationsDelegate

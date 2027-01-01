@@ -20,8 +20,10 @@ on:
       - 'packages/xplayer_player/example/**'
       - 'packages/xplayer_player/tool/**'
       - 'packages/xplayer_player/pubspec.yaml'
-      - 'lib/services/player/**'
-      - 'test/player/**'
+      - 'lib/**'
+      - 'test/**'
+      - 'third_party/**'
+      - 'pubspec.yaml'
       - 'tool/package_player.py'
       - 'tool/test_*.py'
       - 'tool/verify_darwin_distribution.py'
@@ -50,14 +52,32 @@ jobs:
         with:
           flutter-version: '3.41.9'
           cache: true
+      - name: Build native whisper.cpp FFI bridge
+        run: |
+          cmake -S third_party/whisper_bridge -B /tmp/whisper_ci -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/whisper_ci -j$(nproc)
       - run: flutter pub get
       - name: Check player source formatting
         run: dart format --output=none --set-exit-if-changed packages/libmpv_xplayer/lib packages/libmpv_xplayer/test packages/xplayer_player/lib packages/xplayer_player/test packages/xplayer_player/example/lib packages/xplayer_player/example/test
       - name: Analyze playback packages and host sources
         run: |
-          flutter analyze packages/libmpv_xplayer
-          flutter analyze packages/xplayer_player
-          flutter analyze --no-fatal-infos --no-fatal-warnings lib test
+          if ! {
+            flutter analyze packages/libmpv_xplayer
+            flutter analyze packages/xplayer_player
+            flutter analyze --no-fatal-infos --no-fatal-warnings lib test
+          } > "${RUNNER_TEMP}/flutter-analyze.log" 2>&1; then
+            cat "${RUNNER_TEMP}/flutter-analyze.log"
+            python3 - <<'PY'
+          import os, pathlib
+          text = pathlib.Path(os.environ["RUNNER_TEMP"], "flutter-analyze.log").read_text(errors="replace")
+          errs = [l for l in text.splitlines() if "error" in l.lower()]
+          summary = "\n".join(errs[:25] if errs else text.splitlines()[-25:])
+          escaped = summary.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=FlutterAnalyzeFailures::{escaped}")
+          PY
+            exit 1
+          fi
+          cat "${RUNNER_TEMP}/flutter-analyze.log"
       - name: Check native downloads and source packaging
         run: python -m unittest discover -s tool -p 'test_*.py'
       - name: Test playback packages and host application

@@ -20,7 +20,8 @@ class PlaylistListScreen extends StatelessWidget {
         backgroundColor: Colors.transparent,
         appBar: AppBar(
           leading: XIconButton(
-            icon: Icons.arrow_back_ios_rounded,
+            icon: Icons.arrow_back_rounded,
+            tooltipMessage: localizations.back,
             hoverBgOnly: true,
             onPressed: () {
               Navigator.of(context).pop();
@@ -28,16 +29,23 @@ class PlaylistListScreen extends StatelessWidget {
           ),
           title: Text(
             localizations.playlist,
-            style: const TextStyle(color: Colors.white),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           backgroundColor: Colors.transparent,
           elevation: 0,
           iconTheme: const IconThemeData(color: Colors.white),
           actions: [
-            XIconButton(
-              tooltipMessage: localizations.addPlaylistTooltip,
-              icon: Icons.add,
-              onPressed: () => _showAddDialog(context),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: XIconButton(
+                tooltipMessage: localizations.addPlaylistTooltip,
+                icon: Icons.add_rounded,
+                onPressed: () => _showAddDialog(context),
+              ),
             ),
           ],
         ),
@@ -45,6 +53,10 @@ class PlaylistListScreen extends StatelessWidget {
           builder: (context, mediaProvider, _) {
             return PlaylistListWidget(
               playlists: mediaProvider.playlists,
+              currentPlaylistId: mediaProvider.currentPlaylistId,
+              onSelect: (id) async {
+                await mediaProvider.updateCurrentPlaylist(id);
+              },
               onDelete: (id) async {
                 await mediaProvider.removePlaylist(id);
                 showToast(localizations.deleteSuccess);

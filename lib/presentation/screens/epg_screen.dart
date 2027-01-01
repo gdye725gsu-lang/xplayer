@@ -10,6 +10,7 @@ import 'package:xplayer/presentation/widgets/epg_channel_column.dart';
 import 'package:xplayer/presentation/widgets/epg_programme_block.dart';
 import 'package:xplayer/presentation/widgets/epg_time_axis.dart';
 import 'package:xplayer/providers/media_provider.dart';
+import 'package:xplayer/shared/theme/app_tokens.dart';
 import 'package:xplayer/utils/epg_metrics.dart';
 
 import 'guide_studio.dart';
@@ -64,18 +65,18 @@ class _EpgScreenState extends State<EpgScreen> {
   void _scrollToNow(EpgMetrics metrics) {
     if (_scrolledToNow || !_hCtrl.hasClients) return;
     _scrolledToNow = true;
-    final target = (metrics.xForTime(_now) - 80)
-        .clamp(0.0, _hCtrl.position.maxScrollExtent);
+    final target = (metrics.xForTime(_now) - 80).clamp(
+      0.0,
+      _hCtrl.position.maxScrollExtent,
+    );
     _hCtrl.jumpTo(target);
   }
 
   void _openChannel(Channel c, MediaProvider media) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => PlayerScreen(
-          channel: c,
-          favoriteChannels: media.favoriteChannels,
-        ),
+        builder: (_) =>
+            PlayerScreen(channel: c, favoriteChannels: media.favoriteChannels),
       ),
     );
   }
@@ -90,20 +91,28 @@ class _EpgScreenState extends State<EpgScreen> {
     final nowX = metrics.xForTime(_now);
 
     if (channels.isNotEmpty) {
-      WidgetsBinding.instance
-          .addPostFrameCallback((_) => _scrollToNow(metrics));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _scrollToNow(metrics),
+      );
     }
 
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 18, 18, 18),
+      backgroundColor: AppTokens.surfaceCanvas,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        title: Text(l.epg, style: const TextStyle(color: Colors.white)),
+        title: Text(
+          l.epg,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
           IconButton(
-            icon: const Icon(Icons.manage_search),
+            icon: const Icon(Icons.manage_search_rounded),
             tooltip: l.proProgrammeFinder,
             onPressed: () => Navigator.push(
               context,
@@ -125,8 +134,10 @@ class _EpgScreenState extends State<EpgScreen> {
                       height: metrics.timeAxisHeight,
                     ),
                     Expanded(
-                      child:
-                          EpgTimeAxis(metrics: metrics, controller: _axisCtrl),
+                      child: EpgTimeAxis(
+                        metrics: metrics,
+                        controller: _axisCtrl,
+                      ),
                     ),
                   ],
                 ),
@@ -138,8 +149,6 @@ class _EpgScreenState extends State<EpgScreen> {
                         metrics: metrics,
                         controller: _colCtrl,
                       ),
-                      // 主区:横向滚固定宽容器,内部纵向 ListView.builder 懒构建频道行,
-                      // 并对多天时间轴做水平视口裁剪,避免每行同时挂载数百个节目块。
                       Expanded(
                         child: LayoutBuilder(
                           builder: (context, viewportConstraints) {
@@ -160,7 +169,8 @@ class _EpgScreenState extends State<EpgScreen> {
                                           );
                                     final cullStart =
                                         scrollX - _kHorizontalOverscanPx;
-                                    final cullEnd = scrollX +
+                                    final cullEnd =
+                                        scrollX +
                                         viewportW +
                                         _kHorizontalOverscanPx;
                                     return ListView.builder(
@@ -171,7 +181,7 @@ class _EpgScreenState extends State<EpgScreen> {
                                         final c = channels[i];
                                         final progs =
                                             grouped[c.id.toLowerCase()] ??
-                                                const [];
+                                            const [];
                                         return RepaintBoundary(
                                           child: _row(
                                             c,
@@ -212,7 +222,7 @@ class _EpgScreenState extends State<EpgScreen> {
     final visibleBlocks = <Widget>[];
     for (final p in progs) {
       final left = metrics.xForTime(p.start);
-      if (left > cullEnd) break; // progs 按 start 升序,后续全部超出右边界
+      if (left > cullEnd) break;
       final width = metrics.widthForRange(p.start, p.stop);
       if (left + width < cullStart) continue;
       visibleBlocks.add(
@@ -243,7 +253,7 @@ class _EpgScreenState extends State<EpgScreen> {
               top: 0,
               height: metrics.rowHeight,
               width: 2,
-              child: const ColoredBox(color: Colors.redAccent),
+              child: ColoredBox(color: AppTokens.brand),
             ),
         ],
       ),
@@ -252,26 +262,48 @@ class _EpgScreenState extends State<EpgScreen> {
 
   Widget _empty(AppLocalizations l) {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 420),
+        margin: const EdgeInsets.all(24),
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 30),
+        decoration: BoxDecoration(
+          color: AppTokens.surfaceGlass,
+          borderRadius: BorderRadius.circular(AppDimens.radiusXl),
+          border: Border.all(color: AppTokens.borderSubtle),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.event_busy, color: Colors.white54, size: 64),
+            Container(
+              width: 58,
+              height: 58,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.06),
+                shape: BoxShape.circle,
+                border: Border.all(color: AppTokens.borderSubtle),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.event_busy_rounded,
+                color: AppTokens.brand,
+                size: 28,
+              ),
+            ),
             const SizedBox(height: 16),
             Text(
               l.epgEmptyTitle,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white, fontSize: 16),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             const SizedBox(height: 8),
             Text(
               l.epgEmptyHint,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white.withOpacity(0.6),
-                fontSize: 13,
-              ),
+              style: const TextStyle(color: Colors.white60, fontSize: 13),
             ),
           ],
         ),

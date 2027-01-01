@@ -129,6 +129,31 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "xplayer/whisper_audio")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "extractPcm16kMono" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        val rawHeaders = call.argument<Map<String, Any?>>("headers")
+                        val headers = rawHeaders?.mapNotNull { (k, v) ->
+                            v?.toString()?.let { k to it }
+                        }?.toMap()
+                        val durationMs = call.argument<Int>("durationMs") ?: 4800
+                        Thread {
+                            try {
+                                val pcm = AudioPcmExtractor.extractPcm16kMono(url, headers, durationMs)
+                                runOnUiThread { result.success(pcm) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("PCM_EXTRACT_ERR", e.message, null)
+                                }
+                            }
+                        }.start()
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     // 读取本应用最近的 logcat(-d:dump 后退出;-t:最后 N 行)。

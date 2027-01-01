@@ -432,10 +432,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get hintSwitchChannel => '切换频道：↑↓ 键 或 上下滑动';
 
   @override
-  String get hintChannelList => '频道列表：← 键 或 左滑';
+  String get hintChannelList => '频道列表：← 键 或 控制栏';
 
   @override
-  String get hintSwitchSource => '切换源：→ 键 或 右滑';
+  String get hintSwitchSource => '切换源：→ 键 或 控制栏';
 
   @override
   String get hintMenu => '呼出菜单：OK 键 或 单击屏幕';
@@ -1055,4 +1055,58 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get emptySamplePlaylistName => 'XPlayer 示例';
+
+  @override
+  String get noRecentChannels => '暂无最近播放的频道';
+
+  @override
+  String get clearHistory => '清空记录';
+
+  @override
+  String get whisperAction => '语音字幕';
+
+  @override
+  String get whisperTitle => 'whisper.cpp 语音转字幕';
+
+  @override
+  String get whisperStart => '开启语音转字幕';
+
+  @override
+  String get whisperStop => '停止语音转字幕';
+
+  @override
+  String get whisperLanguage => '识别语言';
+
+  @override
+  String get whisperLangAuto => '自动检测';
+
+  @override
+  String get whisperTranslateToEn => '翻译为英文';
+
+  @override
+  String get whisperModel => 'GGML 语音模型';
+
+  @override
+  String get whisperModelTiny => 'ggml-tiny（极速，约 75 MB）';
+
+  @override
+  String get whisperModelBase => 'ggml-base（均衡，约 142 MB）';
+
+  @override
+  String get whisperDownloadModel => '下载模型';
+
+  @override
+  String get whisperDownloading => '正在下载 GGML 模型…';
+
+  @override
+  String get whisperListening => 'whisper.cpp 正在识别';
+
+  @override
+  String get whisperReady => '模型已就绪';
+
+  @override
+  String get whisperServerOptional => '远程 whisper.cpp 服务（可选）';
+
+  @override
+  String get whisperError => 'whisper.cpp 语音识别暂不可用';
 }

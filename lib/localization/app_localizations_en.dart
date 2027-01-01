@@ -438,10 +438,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get hintSwitchChannel => 'Switch channel: ↑↓ or swipe up/down';
 
   @override
-  String get hintChannelList => 'Channel list: ← or swipe left';
+  String get hintChannelList => 'Channel list: ← or control bar';
 
   @override
-  String get hintSwitchSource => 'Switch source: → or swipe right';
+  String get hintSwitchSource => 'Switch source: → or control bar';
 
   @override
   String get hintMenu => 'Menu: OK or tap screen';
@@ -1090,4 +1090,58 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get emptySamplePlaylistName => 'XPlayer Demo';
+
+  @override
+  String get noRecentChannels => 'No recently played channels yet';
+
+  @override
+  String get clearHistory => 'Clear History';
+
+  @override
+  String get whisperAction => 'Subtitles';
+
+  @override
+  String get whisperTitle => 'whisper.cpp Voice-to-Text';
+
+  @override
+  String get whisperStart => 'Start Voice-to-Text';
+
+  @override
+  String get whisperStop => 'Stop Voice-to-Text';
+
+  @override
+  String get whisperLanguage => 'Recognition Language';
+
+  @override
+  String get whisperLangAuto => 'Auto Detect';
+
+  @override
+  String get whisperTranslateToEn => 'Translate to English';
+
+  @override
+  String get whisperModel => 'GGML Model';
+
+  @override
+  String get whisperModelTiny => 'ggml-tiny (Fast, ~75 MB)';
+
+  @override
+  String get whisperModelBase => 'ggml-base (Balanced, ~142 MB)';
+
+  @override
+  String get whisperDownloadModel => 'Download Model';
+
+  @override
+  String get whisperDownloading => 'Downloading GGML model…';
+
+  @override
+  String get whisperListening => 'whisper.cpp listening';
+
+  @override
+  String get whisperReady => 'Model ready';
+
+  @override
+  String get whisperServerOptional => 'Remote whisper.cpp Server (Optional)';
+
+  @override
+  String get whisperError => 'whisper.cpp recognition unavailable';
 }
