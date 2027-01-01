@@ -1,13 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:xplayer/services/update/update_proxy.dart';
+import 'package:xplayer/shared/build_flags.dart';
+import 'package:xplayer_player/xplayer_player.dart' show MpvPcmSampler;
 
 /// Audio extraction and pure-Dart 16 kHz mono float32 PCM conversion utilities
-/// for feeding live stream audio windows into ggml-org/whisper.cpp.
+/// for feeding live/VOD stream audio windows into `ggml-org/whisper.cpp`.
 class WhisperAudioSampler {
   static const int targetSampleRate = 16000;
   static const MethodChannel _androidAudioChannel = MethodChannel(
@@ -15,6 +20,7 @@ class WhisperAudioSampler {
   );
 
   final Set<String> _seenSegments = <String>{};
+  int _tempCounter = 0;
 
   /// Converts 16-bit signed little-endian mono PCM bytes into float32 [-1, 1].
   static Float32List pcm16LeToFloat32(Uint8List bytes) {
@@ -29,8 +35,60 @@ class WhisperAudioSampler {
     return out;
   }
 
+  /// Removes DC bias and applies bounded gain normalization so quiet broadcast
+  /// streams (-24 LUFS to -35 dBFS) present clear speech energy to whisper.cpp.
+  static Float32List normalizeSpeechPcm(Float32List samples) {
+    if (samples.isEmpty) return samples;
+    var mean = 0.0;
+    for (var i = 0; i < samples.length; i++) {
+      final v = samples[i];
+      if (v.isFinite) mean += v;
+    }
+    mean /= samples.length;
+
+    var peak = 0.0;
+    var sumSq = 0.0;
+    for (var i = 0; i < samples.length; i++) {
+      final raw = samples[i];
+      final centered = raw.isFinite ? (raw - mean) : 0.0;
+      final absVal = centered.abs();
+      if (absVal > peak) peak = absVal;
+      sumSq += centered * centered;
+    }
+    final rms = math.sqrt(sumSq / samples.length);
+    // Leave pure digital silence unboosted so noise floor is not amplified.
+    final gain = (rms < 0.00035 || peak <= 1e-6)
+        ? 1.0
+        : (0.78 / peak).clamp(1.0, 14.0);
+
+    final out = Float32List(samples.length);
+    for (var i = 0; i < samples.length; i++) {
+      final raw = samples[i];
+      final centered = raw.isFinite ? (raw - mean) : 0.0;
+      out[i] = (centered * gain).clamp(-0.96, 0.96);
+    }
+    return out;
+  }
+
+  /// Returns true when [samples] contain enough acoustic energy to warrant
+  /// running a `whisper.cpp` inference pass.
+  static bool hasAudibleSpeechEnergy(Float32List samples) {
+    if (samples.length < 800) return false;
+    var peak = 0.0;
+    var sumSq = 0.0;
+    for (var i = 0; i < samples.length; i++) {
+      final v = samples[i];
+      if (!v.isFinite) continue;
+      final absVal = v.abs();
+      if (absVal > peak) peak = absVal;
+      sumSq += v * v;
+    }
+    final rms = math.sqrt(sumSq / samples.length);
+    return rms >= 0.00035 && peak >= 0.0015;
+  }
+
   /// Encodes 16 kHz mono float32 samples into a standard RIFF/WAVE PCM16 buffer
-  /// (used for optional whisper.cpp whisper-server `/inference` or `whisper-cli`).
+  /// (used for optional whisper.cpp `whisper-server` `/inference` or `whisper-cli`).
   static Uint8List float32ToWav16kMono(Float32List samples) {
     final dataBytes = samples.length * 2;
     final totalBytes = 44 + dataBytes;
@@ -65,8 +123,9 @@ class WhisperAudioSampler {
     return out;
   }
 
-  /// Parses a RIFF/WAVE file (16-bit PCM or 32-bit float, arbitrary channels
-  /// and sample rate) into 16 kHz mono float32 PCM samples.
+  /// Parses a RIFF/WAVE file (8/16/24/32-bit PCM or 32-bit float, including
+  /// streaming/unfinalized `data` chunks and arbitrary channels/sample rates)
+  /// into 16 kHz mono float32 PCM samples.
   static Float32List parseWavToFloat32Mono16k(Uint8List wavBytes) {
     if (wavBytes.length < 44) return Float32List(0);
     final bd = ByteData.sublistView(wavBytes);
@@ -90,20 +149,30 @@ class WhisperAudioSampler {
       final chunkSize = bd.getUint32(offset + 4, Endian.little);
       final chunkStart = offset + 8;
       if (chunkStart > wavBytes.length) break;
-      final safeEnd = (chunkStart + chunkSize).clamp(
-        chunkStart,
-        wavBytes.length,
-      );
 
-      if (chunkId == 'fmt ' && safeEnd - chunkStart >= 16) {
-        audioFormat = bd.getUint16(chunkStart, Endian.little);
-        channels = bd.getUint16(chunkStart + 2, Endian.little);
-        sampleRate = bd.getUint32(chunkStart + 4, Endian.little);
-        bitsPerSample = bd.getUint16(chunkStart + 14, Endian.little);
+      if (chunkId == 'fmt ') {
+        final safeEnd = (chunkStart + chunkSize).clamp(
+          chunkStart,
+          wavBytes.length,
+        );
+        if (safeEnd - chunkStart >= 16) {
+          audioFormat = bd.getUint16(chunkStart, Endian.little);
+          channels = bd.getUint16(chunkStart + 2, Endian.little);
+          sampleRate = bd.getUint32(chunkStart + 4, Endian.little);
+          bitsPerSample = bd.getUint16(chunkStart + 14, Endian.little);
+          // WAVE_FORMAT_EXTENSIBLE (0xFFFE) stores subformat code at +24.
+          if (audioFormat == 0xFFFE && safeEnd - chunkStart >= 26) {
+            audioFormat = bd.getUint16(chunkStart + 24, Endian.little);
+          }
+        }
       } else if (chunkId == 'data') {
-        rawData = Uint8List.sublistView(wavBytes, chunkStart, safeEnd);
+        final dataEnd = (chunkSize == 0 || chunkSize >= 0x7FFFFFFF)
+            ? wavBytes.length
+            : (chunkStart + chunkSize).clamp(chunkStart, wavBytes.length);
+        rawData = Uint8List.sublistView(wavBytes, chunkStart, dataEnd);
         break;
       }
+      if (chunkSize == 0 && chunkId != 'fmt ') break;
       offset = chunkStart + chunkSize + (chunkSize.isOdd ? 1 : 0);
     }
 
@@ -123,7 +192,8 @@ class WhisperAudioSampler {
       for (var f = 0; f < frames; f++) {
         var sum = 0.0;
         for (var c = 0; c < channels; c++) {
-          sum += rawBd.getFloat32(f * bytesPerFrame + c * 4, Endian.little);
+          final v = rawBd.getFloat32(f * bytesPerFrame + c * 4, Endian.little);
+          if (v.isFinite) sum += v;
         }
         mono[f] = (sum / channels).clamp(-1.0, 1.0);
       }
@@ -137,6 +207,45 @@ class WhisperAudioSampler {
           sum +=
               rawBd.getInt16(f * bytesPerFrame + c * 2, Endian.little) /
               32768.0;
+        }
+        mono[f] = (sum / channels).clamp(-1.0, 1.0);
+      }
+    } else if (bitsPerSample == 24) {
+      final bytesPerFrame = 3 * channels;
+      final frames = rawData.length ~/ bytesPerFrame;
+      mono = Float32List(frames);
+      for (var f = 0; f < frames; f++) {
+        var sum = 0.0;
+        for (var c = 0; c < channels; c++) {
+          final idx = f * bytesPerFrame + c * 3;
+          var s24 =
+              rawData[idx] | (rawData[idx + 1] << 8) | (rawData[idx + 2] << 16);
+          if ((s24 & 0x800000) != 0) s24 |= ~0xFFFFFF;
+          sum += s24 / 8388608.0;
+        }
+        mono[f] = (sum / channels).clamp(-1.0, 1.0);
+      }
+    } else if (audioFormat == 1 && bitsPerSample == 32) {
+      final bytesPerFrame = 4 * channels;
+      final frames = rawData.length ~/ bytesPerFrame;
+      mono = Float32List(frames);
+      for (var f = 0; f < frames; f++) {
+        var sum = 0.0;
+        for (var c = 0; c < channels; c++) {
+          sum +=
+              rawBd.getInt32(f * bytesPerFrame + c * 4, Endian.little) /
+              2147483648.0;
+        }
+        mono[f] = (sum / channels).clamp(-1.0, 1.0);
+      }
+    } else if (bitsPerSample == 8) {
+      final bytesPerFrame = channels;
+      final frames = rawData.length ~/ bytesPerFrame;
+      mono = Float32List(frames);
+      for (var f = 0; f < frames; f++) {
+        var sum = 0.0;
+        for (var c = 0; c < channels; c++) {
+          sum += (rawData[f * bytesPerFrame + c] - 128) / 128.0;
         }
         mono[f] = (sum / channels).clamp(-1.0, 1.0);
       }
@@ -168,111 +277,201 @@ class WhisperAudioSampler {
     _seenSegments.clear();
   }
 
-  /// Extracts a ~4.8 second 16 kHz mono float32 PCM window from [streamUrl].
+  Future<String> _nextTempWavPath() async {
+    Directory dir;
+    try {
+      dir = await getTemporaryDirectory();
+    } catch (_) {
+      dir = Directory.systemTemp;
+    }
+    final id = ++_tempCounter;
+    return p.join(
+      dir.path,
+      'xplayer_stt_${DateTime.now().microsecondsSinceEpoch}_$id.wav',
+    );
+  }
+
+  /// Extracts a ~4.6 second 16 kHz mono float32 PCM window from [streamUrl]
+  /// and normalizes speech amplitude for `ggml-org/whisper.cpp`.
   Future<Float32List> sampleStreamWindow(
     String streamUrl, {
     Map<String, String> headers = const {},
-    Duration duration = const Duration(milliseconds: 4800),
+    Duration duration = const Duration(milliseconds: 4600),
+    Duration? startOffset,
   }) async {
     final trimmed = streamUrl.trim();
     if (trimmed.isEmpty) return Float32List(0);
 
-    // Local WAV file support (e.g. local test/media file).
+    // 1. Local WAV file support (e.g. local test/media file).
     if (!trimmed.contains('://') && trimmed.toLowerCase().endsWith('.wav')) {
       final file = File(trimmed);
       if (await file.exists()) {
-        return parseWavToFloat32Mono16k(await file.readAsBytes());
+        return normalizeSpeechPcm(
+          parseWavToFloat32Mono16k(await file.readAsBytes()),
+        );
       }
     }
 
-    final resolvedTarget = await _resolveLiveAudioTarget(
+    // 2. Primary cross-platform in-app libmpv (`ao=pcm`) extractor.
+    // Works on Windows, macOS (App Sandbox safe), Linux, Android, and iOS
+    // across HLS (master/audio renditions/fMP4/AES-128), MPEG-TS, FLV, RTMP,
+    // RTSP, MP4, AAC, HE-AAC, AC-3, E-AC-3, MP2, MP3, and Opus without any
+    // external ffmpeg binary.
+    final mpvSamples = await _sampleWithBundledMpv(
       trimmed,
       headers: headers,
+      duration: duration,
+      startOffset: startOffset,
     );
+    if (mpvSamples.isNotEmpty) {
+      return normalizeSpeechPcm(mpvSamples);
+    }
 
+    // Resolve HLS media/audio segment target for segment-level fallbacks.
+    final resolvedTarget = startOffset != null
+        ? trimmed
+        : await resolveLiveAudioTarget(trimmed, headers: headers);
+
+    if (resolvedTarget != trimmed) {
+      final segMpvSamples = await _sampleWithBundledMpv(
+        resolvedTarget,
+        headers: headers,
+        duration: duration,
+      );
+      if (segMpvSamples.isNotEmpty) {
+        return normalizeSpeechPcm(segMpvSamples);
+      }
+    }
+
+    // 3. Android MediaExtractor + MediaCodec fallback.
     if (Platform.isAndroid) {
-      try {
-        final pcmBytes = await _androidAudioChannel
-            .invokeMethod<Uint8List>('extractPcm16kMono', {
-              'url': resolvedTarget,
-              'headers': headers,
-              'durationMs': duration.inMilliseconds,
-            })
-            .timeout(const Duration(seconds: 9));
-        if (pcmBytes != null && pcmBytes.length >= 1600) {
-          return pcm16LeToFloat32(pcmBytes);
-        }
-      } catch (_) {}
-      if (resolvedTarget != trimmed) {
+      for (final candidate in <String>[
+        resolvedTarget,
+        if (resolvedTarget != trimmed) trimmed,
+      ]) {
         try {
-          final fallbackBytes = await _androidAudioChannel
+          final pcmBytes = await _androidAudioChannel
               .invokeMethod<Uint8List>('extractPcm16kMono', {
-                'url': trimmed,
+                'url': candidate,
                 'headers': headers,
                 'durationMs': duration.inMilliseconds,
+                if (startOffset != null)
+                  'startOffsetMs': startOffset.inMilliseconds,
               })
               .timeout(const Duration(seconds: 9));
-          if (fallbackBytes != null && fallbackBytes.length >= 1600) {
-            return pcm16LeToFloat32(fallbackBytes);
+          if (pcmBytes != null && pcmBytes.length >= 1600) {
+            return normalizeSpeechPcm(pcm16LeToFloat32(pcmBytes));
           }
         } catch (_) {}
       }
     }
 
-    // Desktop / FFmpeg 16 kHz s16le pipe extraction.
-    final ffmpegBin = await _findFfmpegExecutable();
-    if (ffmpegBin != null) {
-      final pcm = await _sampleWithFfmpeg(
-        ffmpegBin: ffmpegBin,
-        targetUrl: resolvedTarget,
-        headers: headers,
-        duration: duration,
-      );
-      if (pcm.isNotEmpty) return pcm;
-      if (resolvedTarget != trimmed) {
-        final directPcm = await _sampleWithFfmpeg(
-          ffmpegBin: ffmpegBin,
-          targetUrl: trimmed,
-          headers: headers,
-          duration: duration,
-        );
-        if (directPcm.isNotEmpty) return directPcm;
+    // 4. Desktop FFmpeg 16 kHz s16le pipe fallback (not spawned on sandboxed macOS).
+    if (!Platform.isAndroid && !Platform.isIOS && !Platform.isMacOS) {
+      final ffmpegBin = await _findFfmpegExecutable();
+      if (ffmpegBin != null) {
+        for (final candidate in <String>[
+          resolvedTarget,
+          if (resolvedTarget != trimmed) trimmed,
+        ]) {
+          final pcm = await _sampleWithFfmpeg(
+            ffmpegBin: ffmpegBin,
+            targetUrl: candidate,
+            headers: headers,
+            duration: duration,
+            startOffset: candidate == trimmed ? startOffset : null,
+          );
+          if (pcm.isNotEmpty) {
+            return normalizeSpeechPcm(pcm);
+          }
+        }
       }
     }
 
-    // Direct HTTP WAV stream fallback.
+    // 5. Direct HTTP WAV stream fallback.
     if (resolvedTarget.toLowerCase().endsWith('.wav')) {
       final bytes = await _httpFetchBytes(resolvedTarget, headers: headers);
       if (bytes != null) {
-        return parseWavToFloat32Mono16k(bytes);
+        return normalizeSpeechPcm(parseWavToFloat32Mono16k(bytes));
       }
     }
 
     return Float32List(0);
   }
 
-  Future<String> _resolveLiveAudioTarget(
+  Future<Float32List> _sampleWithBundledMpv(
+    String targetUrl, {
+    required Map<String, String> headers,
+    required Duration duration,
+    Duration? startOffset,
+  }) async {
+    try {
+      final wavPath = await _nextTempWavPath();
+      final wavBytes = await MpvPcmSampler.sampleWav16kMono(
+        targetUrl,
+        headers: headers,
+        outputWavPath: wavPath,
+        duration: duration,
+        startOffset: startOffset,
+        userAgent: kAppUserAgent,
+      );
+      if (wavBytes.isEmpty) return Float32List(0);
+      return parseWavToFloat32Mono16k(wavBytes);
+    } catch (_) {
+      return Float32List(0);
+    }
+  }
+
+  static String? _extractQuotedAttribute(String tagLine, String attrName) {
+    final pattern = RegExp('$attrName="([^"]+)"', caseSensitive: false);
+    return pattern.firstMatch(tagLine)?.group(1);
+  }
+
+  /// Resolves an HLS Master or Media playlist URL to a live-edge decodable
+  /// audio target:
+  /// - Prefers dedicated `#EXT-X-MEDIA:TYPE=AUDIO` renditions when present so
+  ///   demuxed HLS streams never select a video-only segment.
+  /// - Preserves the media playlist URL when `#EXT-X-KEY` encryption or
+  ///   `#EXT-X-MAP` fMP4 initialization segments are present so demuxers have
+  ///   full decryption/init context.
+  Future<String> resolveLiveAudioTarget(
     String url, {
     required Map<String, String> headers,
     int depth = 0,
   }) async {
-    if (depth > 2) return url;
-    final lower = url.toLowerCase();
-    if (!lower.contains('.m3u8') && !lower.contains('m3u')) {
+    if (depth > 3) return url;
+    final baseUri = Uri.tryParse(url);
+    if (baseUri == null ||
+        (!baseUri.isScheme('http') && !baseUri.isScheme('https'))) {
+      return url;
+    }
+
+    final lowerPath = baseUri.path.toLowerCase();
+    const nonPlaylistExts = <String>[
+      '.ts',
+      '.aac',
+      '.mp3',
+      '.mp4',
+      '.m4a',
+      '.m4s',
+      '.mkv',
+      '.flv',
+      '.wav',
+      '.ogg',
+      '.opus',
+    ];
+    if (nonPlaylistExts.any(lowerPath.endsWith)) {
       return url;
     }
 
     final bodyBytes = await _httpFetchBytes(
       url,
       headers: headers,
-      maxBytes: 262144,
+      maxBytes: lowerPath.contains('m3u') ? 262144 : 32768,
     );
     if (bodyBytes == null || bodyBytes.isEmpty) return url;
     final text = utf8.decode(bodyBytes, allowMalformed: true);
     if (!text.contains('#EXTM3U')) return url;
-
-    final baseUri = Uri.tryParse(url);
-    if (baseUri == null) return url;
 
     final lines = const LineSplitter()
         .convert(text)
@@ -280,13 +479,39 @@ class WhisperAudioSampler {
         .where((l) => l.isNotEmpty)
         .toList();
 
-    // Master playlist -> follow the first playable media variant playlist.
+    // 1. Check dedicated #EXT-X-MEDIA:TYPE=AUDIO renditions first.
+    String? bestAudioUri;
+    var bestAudioRank = -1;
+    for (final line in lines) {
+      if (line.startsWith('#EXT-X-MEDIA:') &&
+          line.toUpperCase().contains('TYPE=AUDIO')) {
+        final uriAttr = _extractQuotedAttribute(line, 'URI');
+        if (uriAttr == null || uriAttr.isEmpty) continue;
+        final upper = line.toUpperCase();
+        final rank = upper.contains('DEFAULT=YES')
+            ? 2
+            : (upper.contains('AUTOSELECT=YES') ? 1 : 0);
+        if (rank > bestAudioRank) {
+          bestAudioRank = rank;
+          bestAudioUri = baseUri.resolve(uriAttr).toString();
+        }
+      }
+    }
+    if (bestAudioUri != null) {
+      return resolveLiveAudioTarget(
+        bestAudioUri,
+        headers: headers,
+        depth: depth + 1,
+      );
+    }
+
+    // 2. Master playlist -> follow the first playable variant playlist.
     for (var i = 0; i < lines.length; i++) {
       if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
         for (var j = i + 1; j < lines.length; j++) {
           if (!lines[j].startsWith('#')) {
             final childUrl = baseUri.resolve(lines[j]).toString();
-            return _resolveLiveAudioTarget(
+            return resolveLiveAudioTarget(
               childUrl,
               headers: headers,
               depth: depth + 1,
@@ -296,7 +521,18 @@ class WhisperAudioSampler {
       }
     }
 
-    // Media playlist -> pick the latest unseen segment near the live edge.
+    // 3. If segments require #EXT-X-KEY decryption or #EXT-X-MAP init box,
+    // return the media playlist URL intact so the demuxer retains headers/keys.
+    final needsPlaylistContext = lines.any(
+      (l) =>
+          (l.startsWith('#EXT-X-KEY:') && !l.contains('METHOD=NONE')) ||
+          l.startsWith('#EXT-X-MAP:'),
+    );
+    if (needsPlaylistContext) {
+      return url;
+    }
+
+    // 4. Plain TS/AAC media playlist -> pick latest unseen segment at live edge.
     final mediaSegments = <String>[];
     for (final line in lines) {
       if (!line.startsWith('#')) {
@@ -337,7 +573,7 @@ class WhisperAudioSampler {
     }
     try {
       final req = await client.getUrl(uri).timeout(const Duration(seconds: 5));
-      req.headers.set(HttpHeaders.userAgentHeader, 'XPlayer/2.8.3');
+      req.headers.set(HttpHeaders.userAgentHeader, kAppUserAgent);
       headers.forEach((k, v) => req.headers.set(k, v));
       final resp = await req.close().timeout(const Duration(seconds: 5));
       if (resp.statusCode < 200 || resp.statusCode >= 400) return null;
@@ -363,18 +599,20 @@ class WhisperAudioSampler {
   Future<String?> _findFfmpegExecutable() async {
     if (_probedFfmpeg) return _cachedFfmpegPath;
     _probedFfmpeg = true;
-    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    String? exeDir;
+    try {
+      final resolved = Platform.resolvedExecutable;
+      if (resolved.isNotEmpty) {
+        exeDir = File(resolved).parent.path;
+      }
+    } catch (_) {}
     final candidates = <String>[
       if (Platform.isWindows) ...[
-        '$exeDir\\ffmpeg.exe',
+        if (exeDir != null) '$exeDir\\ffmpeg.exe',
         'ffmpeg.exe',
       ] else ...[
-        '$exeDir/ffmpeg',
+        if (exeDir != null) '$exeDir/ffmpeg',
         'ffmpeg',
-        if (Platform.isMacOS) ...[
-          '/opt/homebrew/bin/ffmpeg',
-          '/usr/local/bin/ffmpeg',
-        ],
         '/usr/bin/ffmpeg',
       ],
     ];
@@ -398,15 +636,28 @@ class WhisperAudioSampler {
     required String targetUrl,
     required Map<String, String> headers,
     required Duration duration,
+    Duration? startOffset,
   }) async {
     final sec = (duration.inMilliseconds / 1000.0).clamp(1.5, 10.0);
     final args = <String>['-nostdin', '-hide_banner', '-loglevel', 'error'];
-    if (headers.isNotEmpty &&
-        (targetUrl.startsWith('http://') || targetUrl.startsWith('https://'))) {
-      final headerBlock = headers.entries
+    if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
+      final effectiveHeaders = <String, String>{...headers};
+      final hasUa = effectiveHeaders.keys.any(
+        (k) => k.toLowerCase() == 'user-agent',
+      );
+      if (!hasUa) {
+        effectiveHeaders['User-Agent'] = kAppUserAgent;
+      }
+      final headerBlock = effectiveHeaders.entries
           .map((e) => '${e.key}: ${e.value}\r\n')
           .join();
       args.addAll(['-headers', headerBlock]);
+    }
+    if (startOffset != null && startOffset > Duration.zero) {
+      args.addAll([
+        '-ss',
+        (startOffset.inMilliseconds / 1000.0).toStringAsFixed(2),
+      ]);
     }
     args.addAll([
       '-i',

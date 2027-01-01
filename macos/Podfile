@@ -31,7 +31,7 @@ target 'Runner' do
   use_modular_headers!
 
   flutter_install_all_macos_pods File.dirname(File.realpath(__FILE__))
-  pod 'xplayer_whisper', :path => '../third_party/whisper_bridge/macos'
+  pod 'xplayer_whisper', :path => '../third_party'
   target 'RunnerTests' do
     inherit! :search_paths
   end

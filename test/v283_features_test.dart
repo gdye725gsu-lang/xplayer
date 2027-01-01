@@ -275,28 +275,25 @@ void main() {
       },
     );
 
-    test(
-      'whisper.cpp audio WAV round-trip and native FFI bridge version check succeed',
-      () {
-        final sine = Float32List(1600);
-        for (var i = 0; i < sine.length; i++) {
-          sine[i] = 0.5 * math.sin(2 * math.pi * 440 * i / 16000);
-        }
-        final wavBytes = WhisperAudioSampler.float32ToWav16kMono(sine);
-        final decoded = WhisperAudioSampler.parseWavToFloat32Mono16k(wavBytes);
-        expect(decoded.length, sine.length);
-        for (var i = 0; i < 64; i++) {
-          expect((decoded[i] - sine[i]).abs(), lessThan(0.001));
-        }
+    test('whisper.cpp audio WAV round-trip and native FFI bridge version check succeed', () {
+      final sine = Float32List(1600);
+      for (var i = 0; i < sine.length; i++) {
+        sine[i] = 0.5 * math.sin(2 * math.pi * 440 * i / 16000);
+      }
+      final wavBytes = WhisperAudioSampler.float32ToWav16kMono(sine);
+      final decoded = WhisperAudioSampler.parseWavToFloat32Mono16k(wavBytes);
+      expect(decoded.length, sine.length);
+      for (var i = 0; i < 64; i++) {
+        expect((decoded[i] - sine[i]).abs(), lessThan(0.001));
+      }
 
-        final ciLib = File('/tmp/whisper_ci/libxplayer_whisper.so');
-        if (ciLib.existsSync()) {
-          WhisperEngine.customLibraryPath = ciLib.path;
-          expect(WhisperEngine.isNativeLibraryAvailable, isTrue);
-          expect(WhisperEngine.nativeVersion, '1.9.6');
-        }
-      },
-    );
+      final ciLib = File('/tmp/whisper_ci/libxplayer_whisper.so');
+      if (ciLib.existsSync()) {
+        WhisperEngine.customLibraryPath = ciLib.path;
+        expect(WhisperEngine.isNativeLibraryAvailable, isTrue);
+        expect(WhisperEngine.nativeVersion, '1.9.6');
+      }
+    });
 
     testWidgets(
       'whisper.cpp player Start/Stop button and language switching update live state',
@@ -377,8 +374,8 @@ void main() {
 
         expect(controller.isEnabled, isTrue);
         expect(find.byIcon(Icons.closed_caption_rounded), findsWidgets);
-        expect(controller.currentCaption, 'Hello from whisper.cpp (en)');
-        expect(requestedLangs, contains('en'));
+        expect(controller.currentCaption, 'Hello from whisper.cpp (auto)');
+        expect(requestedLangs, contains('auto'));
 
         // Switch language to Chinese (ZH) inside WhisperSettingsSheet
         final zhChip = find.text('中文');

@@ -89,8 +89,6 @@ if(APPLE)
   if(ACCELERATE_FRAMEWORK)
     target_compile_definitions(xplayer_whisper PRIVATE
       GGML_USE_ACCELERATE
-      ACCELERATE_NEW_LAPACK
-      ACCELERATE_LAPACK_ILP64
     )
     target_link_libraries(xplayer_whisper PRIVATE ${ACCELERATE_FRAMEWORK})
   endif()
@@ -99,6 +97,12 @@ elseif(NOT WIN32)
 endif()
 
 if(ANDROID)
+  if(ANDROID_ABI STREQUAL "armeabi-v7a")
+    target_compile_options(xplayer_whisper PRIVATE -mfpu=neon)
+  endif()
   target_link_libraries(xplayer_whisper PRIVATE log)
-  target_link_options(xplayer_whisper PRIVATE "-Wl,-z,max-page-size=16384")
+  target_link_options(xplayer_whisper PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,--exclude-libs,ALL"
+  )
 endif()

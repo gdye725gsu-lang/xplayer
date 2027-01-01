@@ -240,11 +240,12 @@ class MediaProvider with ChangeNotifier {
   List<Channel> get favoriteChannels => _favoriteChannels;
   List<Programme> get programmes => _programmes;
 
-  /// O(1) 收藏 ID 集合查询。
-  Set<String> get _favoriteIds =>
-      _favoriteIdSetCache ??= _favoriteChannels.map((c) => c.id).toSet();
+  /// O(1) 收藏 ID 集合查询（大小写无关，与频道合并策略一致）。
+  Set<String> get _favoriteIds => _favoriteIdSetCache ??= _favoriteChannels
+      .map((c) => c.id.toLowerCase())
+      .toSet();
 
-  bool isFavoriteId(String id) => _favoriteIds.contains(id);
+  bool isFavoriteId(String id) => _favoriteIds.contains(id.toLowerCase());
 
   /// 按小写频道 ID 索引并按开始时间升序排列的节目单映射。
   Map<String, List<Programme>> get programmesByChannel {
@@ -705,8 +706,10 @@ class MediaProvider with ChangeNotifier {
         _currentPlaylistFavoritesCache != null) {
       return _currentPlaylistFavoritesCache!;
     }
-    final ids = _channels.map((c) => c.id).toSet();
-    final favs = _favoriteChannels.where((f) => ids.contains(f.id)).toList();
+    final ids = _channels.map((c) => c.id.toLowerCase()).toSet();
+    final favs = _favoriteChannels
+        .where((f) => ids.contains(f.id.toLowerCase()))
+        .toList();
     _currentPlaylistFavSource = _channels;
     _currentPlaylistFavoritesCache = favs;
     return favs;

@@ -139,10 +139,16 @@ class MainActivity : FlutterActivity() {
                         val headers = rawHeaders?.mapNotNull { (k, v) ->
                             v?.toString()?.let { k to it }
                         }?.toMap()
-                        val durationMs = call.argument<Int>("durationMs") ?: 4800
+                        val durationMs = call.argument<Int>("durationMs") ?: 4600
+                        val startOffsetMs = (call.argument<Number>("startOffsetMs")?.toLong() ?: 0L)
                         Thread {
                             try {
-                                val pcm = AudioPcmExtractor.extractPcm16kMono(url, headers, durationMs)
+                                val pcm = AudioPcmExtractor.extractPcm16kMono(
+                                    url,
+                                    headers,
+                                    durationMs,
+                                    startOffsetMs
+                                )
                                 runOnUiThread { result.success(pcm) }
                             } catch (e: Exception) {
                                 runOnUiThread {

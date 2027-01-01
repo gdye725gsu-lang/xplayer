@@ -15,6 +15,7 @@ import 'package:xplayer/data/repositories/channels_file_storage.dart';
 import 'package:xplayer/data/repositories/playlist_database_recovery.dart';
 import 'package:xplayer/extensions/m3u.dart';
 import 'package:xplayer/services/update/update_proxy.dart';
+import 'package:xplayer/shared/build_flags.dart';
 import 'package:xplayer_player/xplayer_player.dart' show prepareM3uForPlayback;
 
 final Converter<List<int>, Object?> _epgUtf8JsonDecoder = utf8.decoder.fuse(
@@ -360,8 +361,11 @@ class PlaylistRepository {
       ..connectionTimeout = const Duration(seconds: 15)
       ..idleTimeout = const Duration(seconds: 15);
     // 企业内网证书处理（Zscaler等代理证书）
-    httpClient.badCertificateCallback =
-        (X509Certificate cert, String host, int port) => true;
+    httpClient.badCertificateCallback = (
+      X509Certificate cert,
+      String host,
+      int port,
+    ) => true;
 
     final sourceProxy = await UpdateProxy.forSource();
     if (sourceProxy != null) {
@@ -372,7 +376,7 @@ class PlaylistRepository {
       final request = await httpClient
           .getUrl(uri)
           .timeout(const Duration(seconds: 15));
-      request.headers.set(HttpHeaders.userAgentHeader, 'XPlayer/2.8.3');
+      request.headers.set(HttpHeaders.userAgentHeader, kAppUserAgent);
       final response = await request.close().timeout(
         const Duration(seconds: 25),
       );

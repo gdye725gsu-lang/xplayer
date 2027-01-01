@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xplayer/data/models/channel_model.dart';
 import 'package:xplayer/data/models/playlist_model.dart';
@@ -50,11 +51,7 @@ Future<void> reloadImportedAppState({
   if (localeProvider != null) {
     await localeProvider.loadLocale();
   }
-  await loadRenderMode();
-  await loadNativeEngineMode();
-  await loadRecentModuleSetting();
-  await loadFavoritesRowSetting();
-  await loadMiniPlayerSetting();
+  await loadAllStartupSettings();
   await loadThemeColor();
 }
 
@@ -104,9 +101,9 @@ class ConfigImportService {
       final rawSources = jsonDecode(f['source'] as String? ?? '[]');
       final sources = (rawSources is List)
           ? rawSources
-              .whereType<Map>()
-              .map((e) => Source.fromJson(Map<String, dynamic>.from(e)))
-              .toList()
+                .whereType<Map>()
+                .map((e) => Source.fromJson(Map<String, dynamic>.from(e)))
+                .toList()
           : const <Source>[];
       favChannels.add(
         Channel(
