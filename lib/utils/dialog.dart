@@ -6,6 +6,11 @@ import 'package:xplayer/shared/components/x_text_button.dart';
 import 'package:xplayer/shared/theme/app_tokens.dart';
 
 class DialogUtils {
+  static ShapeBorder _glassDialogShape() => RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(AppDimens.radiusXl),
+    side: const BorderSide(color: AppTokens.borderSubtle),
+  );
+
   static Future<void> showConfirmDialog(
     BuildContext context,
     FutureOr<void> Function() onConfirm,
@@ -15,14 +20,20 @@ class DialogUtils {
       builder: (BuildContext dialogContext) {
         final l10n = AppLocalizations.of(dialogContext)!;
         return AlertDialog(
-          backgroundColor: const Color.fromRGBO(34, 34, 34, 1),
+          backgroundColor: AppTokens.surfacePanel,
+          surfaceTintColor: Colors.transparent,
+          shape: _glassDialogShape(),
           title: Text(
             l10n.confirmDelete,
-            style: const TextStyle(color: Colors.white),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           content: Text(
             l10n.areYouSureToDelete,
-            style: const TextStyle(color: Colors.white),
+            style: const TextStyle(color: AppTokens.textSecondary),
           ),
           actions: <Widget>[
             XTextButton(
@@ -62,16 +73,25 @@ class DialogUtils {
     return showDialog<T>(
       context: context,
       barrierDismissible: barrierDismissible,
-      barrierColor: Colors.transparent,
+      barrierColor: Colors.black54,
       builder: (BuildContext dialogContext) {
         return AlertDialog(
+          backgroundColor: AppTokens.surfacePanel,
+          surfaceTintColor: Colors.transparent,
+          shape: _glassDialogShape(),
           title: title != null
-              ? Text(title, style: const TextStyle(color: Colors.white))
+              ? Text(
+                  title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                )
               : null,
           content: contentBuilder != null
               ? contentBuilder(dialogContext)
               : content,
-          backgroundColor: const Color.fromRGBO(0, 0, 0, 0.85),
           actions: <Widget>[
             if (cancelButtonText != null)
               XTextButton(
@@ -83,6 +103,7 @@ class DialogUtils {
               ),
             if (confirmButtonText != null)
               XTextButton(
+                type: XTextButtonType.primary,
                 onPressed: () {
                   onConfirmPressed?.call();
                   Navigator.of(dialogContext).pop();
@@ -103,13 +124,11 @@ class DialogUtils {
     String? currentId,
     String? title = '请选择',
   }) async {
-    final theme = Theme.of(context);
-
     await showCustomDialog<Map<String, dynamic>>(
       context,
       title: title,
       contentBuilder: (dialogContext) => SizedBox(
-        width: double.maxFinite,
+        width: 360,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.of(dialogContext).size.height * 0.6,
@@ -119,28 +138,55 @@ class DialogUtils {
               mainAxisSize: MainAxisSize.min,
               children: options.map((option) {
                 final isSelected = option['value'] == currentId;
-                return XBaseButton(
-                  autofocus: isSelected,
-                  onPressed: () {
-                    if (option['value'] != null && !isSelected) {
-                      onOptionSelected(option);
-                    }
-                    if (dialogContext.mounted) {
-                      Navigator.of(dialogContext).pop();
-                    }
-                  },
-                  child: (isFocused) => ListTile(
-                    tileColor: isFocused || isSelected
-                        ? theme.primaryColor
-                        : Colors.transparent,
-                    title: Text(
-                      option['label']?.toString() ??
-                          AppLocalizations.of(dialogContext)!.unknownOption,
-                      style: const TextStyle(color: Colors.white),
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: XBaseButton(
+                    autofocus: isSelected,
+                    onPressed: () {
+                      if (option['value'] != null && !isSelected) {
+                        onOptionSelected(option);
+                      }
+                      if (dialogContext.mounted) {
+                        Navigator.of(dialogContext).pop();
+                      }
+                    },
+                    child: (isFocused) => AnimatedContainer(
+                      duration: AppDurations.fast,
+                      decoration: BoxDecoration(
+                        color: isFocused || isSelected
+                            ? AppTokens.brand.withValues(alpha: 0.18)
+                            : Colors.white.withValues(alpha: 0.04),
+                        borderRadius: BorderRadius.circular(AppDimens.radius),
+                        border: Border.all(
+                          color: isFocused || isSelected
+                              ? AppTokens.brand.withValues(alpha: 0.75)
+                              : AppTokens.borderSubtle,
+                        ),
+                      ),
+                      child: ListTile(
+                        dense: true,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(AppDimens.radius),
+                        ),
+                        title: Text(
+                          option['label']?.toString() ??
+                              AppLocalizations.of(dialogContext)!.unknownOption,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: isSelected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                        trailing: isSelected
+                            ? Icon(
+                                Icons.check_circle_rounded,
+                                color: AppTokens.brand,
+                                size: 20,
+                              )
+                            : null,
+                      ),
                     ),
-                    trailing: isSelected
-                        ? const Icon(Icons.check, color: Colors.white)
-                        : null,
                   ),
                 );
               }).toList(),
@@ -162,15 +208,20 @@ class DialogUtils {
   }) async {
     await showDialog<void>(
       context: context,
-      barrierColor: Colors.transparent,
+      barrierColor: Colors.black54,
       builder: (BuildContext dialogContext) {
         return AlertDialog(
           backgroundColor: AppTokens.surfacePanel,
           surfaceTintColor: Colors.transparent,
+          shape: _glassDialogShape(),
           title: title != null
               ? Text(
                   title,
-                  style: const TextStyle(color: AppTokens.textPrimary),
+                  style: const TextStyle(
+                    color: AppTokens.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
                 )
               : null,
           content: Column(

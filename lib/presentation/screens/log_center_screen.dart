@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:xplayer/localization/app_localizations.dart';
 import 'package:xplayer/services/log_store.dart';
 import 'package:xplayer/shared/components/dpad_escapable.dart';
+import 'package:xplayer/shared/theme/app_tokens.dart';
 import 'package:xplayer/utils/toast.dart';
 
 /// 统一日志中心:
@@ -51,7 +52,9 @@ class _LogCenterScreenState extends State<LogCenterScreen> {
       if (codecs != null && codecs.trim().isNotEmpty) {
         LogStore.instance.i('codec', codecs.trim());
       }
-    } catch (_) {/* 非 Android 忽略 */}
+    } catch (_) {
+      /* 非 Android 忽略 */
+    }
     try {
       final exo = await _diag.invokeMethod<String>('getAppLog');
       if (exo != null && exo.trim().isNotEmpty && !exo.contains('暂无')) {
@@ -60,13 +63,16 @@ class _LogCenterScreenState extends State<LogCenterScreen> {
     } catch (_) {}
   }
 
-  String _composed() => LogStore.instance
-      .exportText(levels: _levels, filter: _filter);
+  String _composed() =>
+      LogStore.instance.exportText(levels: _levels, filter: _filter);
 
   Future<void> _startServer() async {
     try {
-      _server =
-          await HttpServer.bind(InternetAddress.anyIPv4, _port, shared: true);
+      _server = await HttpServer.bind(
+        InternetAddress.anyIPv4,
+        _port,
+        shared: true,
+      );
       _server!.listen((HttpRequest req) async {
         req.response
           ..headers.contentType = ContentType.text
@@ -75,9 +81,11 @@ class _LogCenterScreenState extends State<LogCenterScreen> {
       });
       final ip = await _lanIp();
       if (mounted) {
-        setState(() => _exportInfo = ip != null
-            ? '局域网导出(同一 WiFi 下电脑浏览器/curl 打开):\nhttp://$ip:$_port/'
-            : '已启动 $_port 端口,但未取到局域网 IP');
+        setState(
+          () => _exportInfo = ip != null
+              ? '局域网导出(同一 WiFi 下电脑浏览器/curl 打开):\nhttp://$ip:$_port/'
+              : '已启动 $_port 端口,但未取到局域网 IP',
+        );
       }
     } catch (e) {
       if (mounted) setState(() => _exportInfo = '启动局域网服务失败:$e');
@@ -87,7 +95,9 @@ class _LogCenterScreenState extends State<LogCenterScreen> {
   Future<String?> _lanIp() async {
     try {
       final ifaces = await NetworkInterface.list(
-          type: InternetAddressType.IPv4, includeLoopback: false);
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
       for (final iface in ifaces) {
         for (final addr in iface.addresses) {
           if (!addr.isLoopback) return addr.address;
@@ -107,14 +117,20 @@ class _LogCenterScreenState extends State<LogCenterScreen> {
     const step = 180.0;
     if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
       if (_scroll.offset >= max) return KeyEventResult.ignored;
-      _scroll.animateTo((_scroll.offset + step).clamp(0.0, max),
-          duration: const Duration(milliseconds: 120), curve: Curves.easeOut);
+      _scroll.animateTo(
+        (_scroll.offset + step).clamp(0.0, max),
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+      );
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
       if (_scroll.offset <= 0) return KeyEventResult.ignored;
-      _scroll.animateTo((_scroll.offset - step).clamp(0.0, max),
-          duration: const Duration(milliseconds: 120), curve: Curves.easeOut);
+      _scroll.animateTo(
+        (_scroll.offset - step).clamp(0.0, max),
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+      );
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -150,10 +166,16 @@ class _LogCenterScreenState extends State<LogCenterScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 18, 18, 18),
+      backgroundColor: AppTokens.surfaceCanvas,
       appBar: AppBar(
-        title: Text(l10n.diagLog,
-            style: const TextStyle(color: Colors.white)),
+        title: Text(
+          l10n.diagLog,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
         backgroundColor: Colors.transparent,
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
@@ -167,7 +189,7 @@ class _LogCenterScreenState extends State<LogCenterScreen> {
             },
           ),
           IconButton(
-            icon: const Icon(Icons.copy, color: Colors.white),
+            icon: const Icon(Icons.copy_rounded, color: Colors.white),
             tooltip: '复制全部',
             onPressed: () {
               Clipboard.setData(ClipboardData(text: _composed()));
@@ -175,28 +197,30 @@ class _LogCenterScreenState extends State<LogCenterScreen> {
             },
           ),
           IconButton(
-            icon: const Icon(Icons.delete_outline, color: Colors.white),
+            icon: const Icon(Icons.delete_outline_rounded, color: Colors.white),
             tooltip: '清空',
             onPressed: () => LogStore.instance.clear(),
           ),
         ],
       ),
-      // 遥控器:左右在级别 chips/搜索/按钮间移动并 OK 切换,上下滚动日志列表。
-      // 不 autofocus 容器(改为首个 chip autofocus),上下键冒泡到这里滚动。
       body: Focus(
         onKeyEvent: _handleKey,
         child: Column(
           children: [
             Container(
               width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
               padding: const EdgeInsets.all(12),
-              color: Colors.white10,
+              decoration: BoxDecoration(
+                color: AppTokens.surfaceGlass,
+                borderRadius: BorderRadius.circular(AppDimens.radius),
+                border: Border.all(color: AppTokens.borderSubtle),
+              ),
               child: SelectableText(
                 _exportInfo,
-                style: const TextStyle(color: Colors.greenAccent, fontSize: 13),
+                style: TextStyle(color: AppTokens.brand, fontSize: 13),
               ),
             ),
-            // 级别过滤 chips(第一行)+ 搜索框(第二行,占满整行不被挤短)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Column(
@@ -210,30 +234,61 @@ class _LogCenterScreenState extends State<LogCenterScreen> {
                           Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: FilterChip(
-                              autofocus: lv ==
-                                  LogLevel.debug, // 进页面默认焦点落在第一个 chip
-                              label: Text(_levelName(l10n, lv),
-                                  style: const TextStyle(fontSize: 12)),
+                              autofocus: lv == LogLevel.debug,
+                              label: Text(
+                                _levelName(l10n, lv),
+                                style: const TextStyle(fontSize: 12),
+                              ),
                               selected: _levels.contains(lv),
-                              onSelected: (s) => setState(() =>
-                                  s ? _levels.add(lv) : _levels.remove(lv)),
+                              selectedColor: AppTokens.brand.withValues(
+                                alpha: 0.25,
+                              ),
+                              backgroundColor: AppTokens.surfaceGlass,
+                              side: BorderSide(
+                                color: _levels.contains(lv)
+                                    ? AppTokens.brand
+                                    : AppTokens.borderSubtle,
+                              ),
+                              onSelected: (s) => setState(
+                                () => s ? _levels.add(lv) : _levels.remove(lv),
+                              ),
                               visualDensity: VisualDensity.compact,
                             ),
                           ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   DpadEscapable(
                     child: TextField(
-                      style:
-                          const TextStyle(color: Colors.white, fontSize: 13),
-                      decoration: const InputDecoration(
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      decoration: InputDecoration(
                         hintText: '过滤关键字',
-                        hintStyle: TextStyle(color: Colors.white38),
+                        hintStyle: const TextStyle(color: Colors.white38),
                         isDense: true,
-                        prefixIcon: Icon(Icons.search,
-                            color: Colors.white38, size: 18),
+                        filled: true,
+                        fillColor: AppTokens.surfaceGlass,
+                        prefixIcon: const Icon(
+                          Icons.search_rounded,
+                          color: Colors.white54,
+                          size: 18,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(AppDimens.radius),
+                          borderSide: const BorderSide(
+                            color: AppTokens.borderSubtle,
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(AppDimens.radius),
+                          borderSide: const BorderSide(
+                            color: AppTokens.borderSubtle,
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(AppDimens.radius),
+                          borderSide: BorderSide(color: AppTokens.brand),
+                        ),
                       ),
                       onChanged: (v) => setState(() => _filter = v),
                     ),
@@ -247,18 +302,22 @@ class _LogCenterScreenState extends State<LogCenterScreen> {
                 builder: (_, __) {
                   final f = _filter.toLowerCase();
                   final list = LogStore.instance.entries
-                      .where((e) =>
-                          _levels.contains(e.level) &&
-                          (f.isEmpty ||
-                              e.message.toLowerCase().contains(f) ||
-                              e.tag.toLowerCase().contains(f)))
+                      .where(
+                        (e) =>
+                            _levels.contains(e.level) &&
+                            (f.isEmpty ||
+                                e.message.toLowerCase().contains(f) ||
+                                e.tag.toLowerCase().contains(f)),
+                      )
                       .toList()
                       .reversed
                       .toList();
                   if (list.isEmpty) {
                     return const Center(
-                      child: Text('暂无日志',
-                          style: TextStyle(color: Colors.white38)),
+                      child: Text(
+                        '暂无日志',
+                        style: TextStyle(color: Colors.white38),
+                      ),
                     );
                   }
                   return ListView.builder(
@@ -268,13 +327,16 @@ class _LogCenterScreenState extends State<LogCenterScreen> {
                       final e = list[i];
                       return Padding(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 1),
+                          horizontal: 12,
+                          vertical: 1,
+                        ),
                         child: SelectableText(
                           e.format(),
                           style: TextStyle(
-                              color: _colorFor(e.level),
-                              fontSize: 11,
-                              fontFamily: 'monospace'),
+                            color: _colorFor(e.level),
+                            fontSize: 11,
+                            fontFamily: 'monospace',
+                          ),
                         ),
                       );
                     },

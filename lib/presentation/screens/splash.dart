@@ -1,30 +1,49 @@
-import 'package:flutter/material.dart';
 import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:xplayer/localization/app_localizations.dart';
 import 'package:xplayer/presentation/screens/home.dart';
 import 'package:xplayer/providers/media_provider.dart';
-import 'package:xplayer/localization/app_localizations.dart';
+import 'package:xplayer/shared/theme/app_tokens.dart';
 import 'package:xplayer_storekit/xplayer_storekit.dart';
 
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key});
+  final Duration loadingIndicatorDelay;
+
+  const SplashScreen({
+    super.key,
+    this.loadingIndicatorDelay = const Duration(seconds: 5),
+  });
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
 class _SplashScreenState extends State<SplashScreen> {
+  Timer? _loadingDelayTimer;
+  bool _showDelayedLoader = false;
+
   @override
   void initState() {
     super.initState();
-    // 放到首帧之后再初始化:initializeApp 起步就会 notifyListeners,
-    // 若在 initState 同步触发会报 "setState() called during build"。
+    _loadingDelayTimer = Timer(widget.loadingIndicatorDelay, () {
+      if (mounted) {
+        setState(() => _showDelayedLoader = true);
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _initializeAndNavigate(),
     );
   }
 
-  void _initializeAndNavigate() async {
+  @override
+  void dispose() {
+    _loadingDelayTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _initializeAndNavigate() async {
     final mediaProvider = Provider.of<MediaProvider>(context, listen: false);
     final pro = Provider.of<ProMembership>(context, listen: false);
 
@@ -32,8 +51,8 @@ class _SplashScreenState extends State<SplashScreen> {
       unawaited(pro.refresh());
     }
 
-    // 初始化应用数据（启动时自动更新对所有用户免费开放）
     await mediaProvider.initializeApp();
+    _loadingDelayTimer?.cancel();
 
     if (mounted) {
       Navigator.of(context).pushReplacement(
@@ -52,42 +71,95 @@ class _SplashScreenState extends State<SplashScreen> {
     final localizations = AppLocalizations.of(context)!;
 
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 18, 18, 18),
+      backgroundColor: AppTokens.surfaceCanvas,
       body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            const Image(
-              width: 300,
-              image: AssetImage('assets/images/mini-logo.png'),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              localizations.appDescription,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white, fontSize: 16),
-            ),
-            const SizedBox(height: 40),
-            Consumer<MediaProvider>(
-              builder: (context, mediaProvider, child) {
-                return mediaProvider.isInitializing
-                    ? Column(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppTokens.surfaceGlass,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: AppTokens.borderSubtle),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x80000000),
+                      blurRadius: 28,
+                      offset: Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: const Image(
+                    width: 140,
+                    height: 140,
+                    fit: BoxFit.cover,
+                    image: AssetImage('assets/images/mini-logo.png'),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+              Text(
+                localizations.appDescription,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 36),
+              SizedBox(
+                height: 64,
+                child: Consumer<MediaProvider>(
+                  builder: (context, mediaProvider, child) {
+                    final showSpinner =
+                        _showDelayedLoader && mediaProvider.isInitializing;
+                    if (!showSpinner) {
+                      return const SizedBox.shrink();
+                    }
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTokens.surfaceGlass,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: AppTokens.borderSubtle),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          const CircularProgressIndicator(color: Colors.green),
-                          const SizedBox(height: 16),
+                          SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.3,
+                              color: AppTokens.brand,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
                           Text(
                             localizations.loading,
                             style: const TextStyle(
                               color: Colors.white70,
-                              fontSize: 14,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                         ],
-                      )
-                    : const SizedBox.shrink();
-              },
-            ),
-          ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

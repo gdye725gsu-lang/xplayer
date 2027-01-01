@@ -4,7 +4,7 @@ description: "Cross-platform IPTV/M3U player with channel grouping, search, EPG 
 # Prevent accidental publishing to pub.dev.
 publish_to: 'none'
 
-version: 2.8.2+1
+version: 2.8.3+1
 repository: https://github.com/gdye725gsu-lang/xplayer
 homepage: https://github.com/gdye725gsu-lang/xplayer
 issue_tracker: https://github.com/gdye725gsu-lang/xplayer/issues

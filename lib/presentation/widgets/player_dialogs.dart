@@ -8,8 +8,10 @@ import 'package:xplayer/presentation/widgets/audio_track_selector_widget.dart';
 import 'package:xplayer/presentation/widgets/channel_selector_widget.dart';
 import 'package:xplayer/presentation/widgets/channel_source_widget.dart';
 import 'package:xplayer/presentation/widgets/quality_selector_widget.dart';
+import 'package:xplayer/presentation/widgets/whisper_settings_sheet.dart';
 import 'package:xplayer/services/player/x_player_backend.dart';
 import 'package:xplayer/services/sleep_timer.dart';
+import 'package:xplayer/services/whisper/whisper_controller.dart';
 import 'package:xplayer/shared/components/x_text_button.dart';
 import 'package:xplayer/shared/theme/app_tokens.dart';
 import 'package:xplayer/utils/hls_probe.dart';
@@ -343,6 +345,24 @@ class PlayerDialogs {
             Navigator.of(dialogContext).pop();
           }
         },
+      ),
+    );
+  }
+
+  /// whisper.cpp 实时语音转字幕与语言切换浮层。
+  static void showWhisperSheet(
+    BuildContext context, {
+    required WhisperController controller,
+    required VoidCallback onToggleStartStop,
+  }) {
+    final l = AppLocalizations.of(context)!;
+    _rightSheet(
+      context,
+      icon: Icons.subtitles_rounded,
+      title: l.whisperTitle,
+      builder: (_) => WhisperSettingsSheet(
+        controller: controller,
+        onToggleStartStop: onToggleStartStop,
       ),
     );
   }

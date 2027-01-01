@@ -8,6 +8,7 @@ import 'package:xplayer/services/sync/config_bundle.dart';
 import 'package:xplayer/services/sync/config_import_service.dart';
 import 'package:xplayer/services/sync/icloud_sync_controller.dart';
 import 'package:xplayer/services/sync/sync_selection.dart';
+import 'package:xplayer/shared/theme/app_tokens.dart';
 import 'package:xplayer/utils/toast.dart';
 import 'package:xplayer_storekit/xplayer_storekit.dart';
 
@@ -45,10 +46,7 @@ class _LanSyncPreviewScreenState extends State<LanSyncPreviewScreen> {
         .map((p) => p.url)
         .toSet();
     _proxy = b.proxy != null;
-    _favoriteIds = b.favorites
-        .map((f) => f['id'])
-        .whereType<String>()
-        .toSet();
+    _favoriteIds = b.favorites.map((f) => f['id']).whereType<String>().toSet();
     _settingKeys = b.settings.keys.toSet();
     _followedTitles = b.followedTitles.toSet();
   }
@@ -114,22 +112,31 @@ class _LanSyncPreviewScreenState extends State<LanSyncPreviewScreen> {
 
   Widget _section(String title, List<Widget> children) {
     if (children.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          child: Text(
-            title,
-            style: const TextStyle(
-              color: Colors.greenAccent,
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        color: AppTokens.surfaceGlass,
+        borderRadius: BorderRadius.circular(AppDimens.radiusLg),
+        border: Border.all(color: AppTokens.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+            child: Text(
+              title,
+              style: TextStyle(
+                color: AppTokens.brand,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
-        ),
-        ...children,
-      ],
+          ...children,
+        ],
+      ),
     );
   }
 
@@ -142,7 +149,7 @@ class _LanSyncPreviewScreenState extends State<LanSyncPreviewScreen> {
     return CheckboxListTile(
       dense: true,
       controlAffinity: ListTileControlAffinity.leading,
-      activeColor: Colors.greenAccent,
+      activeColor: AppTokens.brand,
       title: Text(title, style: const TextStyle(color: Colors.white)),
       subtitle: subtitle == null
           ? null
@@ -165,11 +172,15 @@ class _LanSyncPreviewScreenState extends State<LanSyncPreviewScreen> {
         .toList();
 
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 18, 18, 18),
+      backgroundColor: AppTokens.surfaceCanvas,
       appBar: AppBar(
         title: Text(
           '${l.syncPreviewTitle} · ${b.deviceName}',
-          style: const TextStyle(color: Colors.white),
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
         ),
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -260,10 +271,7 @@ class _LanSyncPreviewScreenState extends State<LanSyncPreviewScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(l.syncApply),
-                  if (!unlocked) ...[
-                    const SizedBox(width: 8),
-                    buildProPill(),
-                  ],
+                  if (!unlocked) ...[const SizedBox(width: 8), buildProPill()],
                 ],
               ),
             ),

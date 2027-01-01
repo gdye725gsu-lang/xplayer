@@ -15,8 +15,24 @@ ThemeData guideTheme() => ThemeData(
   colorScheme: ColorScheme.fromSeed(
     seedColor: AppTokens.brand,
     brightness: Brightness.dark,
+    surface: AppTokens.surfacePanel,
   ),
-  scaffoldBackgroundColor: const Color(0xff101413),
+  primaryColor: AppTokens.brand,
+  scaffoldBackgroundColor: AppTokens.surfaceCanvas,
+  cardTheme: CardThemeData(
+    color: AppTokens.surfaceGlass,
+    surfaceTintColor: Colors.transparent,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppDimens.radiusLg),
+      side: const BorderSide(color: AppTokens.borderSubtle),
+    ),
+  ),
+  appBarTheme: const AppBarTheme(
+    backgroundColor: Colors.transparent,
+    surfaceTintColor: Colors.transparent,
+    elevation: 0,
+    foregroundColor: Colors.white,
+  ),
   useMaterial3: true,
 );
 
@@ -502,10 +518,8 @@ class _ProMembershipScreenState extends State<ProMembershipScreen> {
                       TextButton(
                         onPressed: store.busy || !store.supported
                             ? null
-                            : () async => _handleStatus(
-                                await store.restore(),
-                                store,
-                              ),
+                            : () async =>
+                                  _handleStatus(await store.restore(), store),
                         child: Text(l.proRestore),
                       ),
                       TextButton(

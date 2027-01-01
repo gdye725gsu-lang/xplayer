@@ -372,7 +372,7 @@ class PlaylistRepository {
       final request = await httpClient
           .getUrl(uri)
           .timeout(const Duration(seconds: 15));
-      request.headers.set(HttpHeaders.userAgentHeader, 'XPlayer/2.8.2');
+      request.headers.set(HttpHeaders.userAgentHeader, 'XPlayer/2.8.3');
       final response = await request.close().timeout(
         const Duration(seconds: 25),
       );
