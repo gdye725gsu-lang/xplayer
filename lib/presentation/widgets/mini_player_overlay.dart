@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:xplayer/localization/app_localizations.dart';
@@ -52,13 +54,23 @@ class _MiniPlayerOverlayState extends State<MiniPlayerOverlay> {
           _lastDpr = null;
           return const SizedBox.shrink();
         }
+        final isTv = Provider.of<GlobalProvider>(context, listen: false).isTV;
+        final isAndroidMobile =
+            defaultTargetPlatform == TargetPlatform.android && !isTv;
         final media = MediaQuery.of(context);
-        final card = miniCardRect(media.size, media.padding);
-        final videoRect = miniVideoRect(media.size, media.padding);
+        final card = miniCardRect(
+          media.size,
+          media.padding,
+          videoOnly: isAndroidMobile,
+        );
+        final videoRect = miniVideoRect(
+          media.size,
+          media.padding,
+          videoOnly: isAndroidMobile,
+        );
         final backend = c.backend!;
         _syncNativeBoundsIfNeeded(backend, videoRect, media.devicePixelRatio);
 
-        final isTv = Provider.of<GlobalProvider>(context, listen: false).isTV;
         final l = AppLocalizations.of(context)!;
         void expand() {
           final ch = c.channel;
@@ -84,65 +96,71 @@ class _MiniPlayerOverlayState extends State<MiniPlayerOverlay> {
             color: Colors.black,
             borderRadius: BorderRadius.circular(8),
             clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                // 顶部操作条:画在视频之上(原生小窗 SurfaceView 置顶,只盖住下方视频区)。
-                SizedBox(
-                  height: kMiniHeader,
-                  child: Row(
+            child: isAndroidMobile
+                ? GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: expand,
+                    child: backend.buildView(),
+                  )
+                : Column(
                     children: [
-                      const SizedBox(width: 6),
+                      // 顶部操作条:画在视频之上(原生小窗 SurfaceView 置顶,只盖住下方视频区)。
+                      SizedBox(
+                        height: kMiniHeader,
+                        child: Row(
+                          children: [
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: expand,
+                                child: isTv
+                                    ? Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          l.tvResumeHint,
+                                          style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      )
+                                    : const Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Icon(
+                                          Icons.open_in_full,
+                                          color: Colors.white70,
+                                          size: 14,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                            if (!isTv)
+                              InkWell(
+                                onTap: () => c.close(),
+                                child: const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 6),
+                                  child: Icon(
+                                    Icons.close,
+                                    color: Colors.white,
+                                    size: 18,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      // 视频区:video_player 后端显示 Flutter 视图;原生后端为透明占位,
+                      // 由置顶的 SurfaceView 在此矩形渲染。点击放大回全屏。
                       Expanded(
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: expand,
-                          child: isTv
-                              ? Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    l.tvResumeHint,
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                )
-                              : const Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Icon(
-                                    Icons.open_in_full,
-                                    color: Colors.white70,
-                                    size: 14,
-                                  ),
-                                ),
+                          child: backend.buildView(),
                         ),
                       ),
-                      if (!isTv)
-                        InkWell(
-                          onTap: () => c.close(),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 6),
-                            child: Icon(
-                              Icons.close,
-                              color: Colors.white,
-                              size: 18,
-                            ),
-                          ),
-                        ),
                     ],
                   ),
-                ),
-                // 视频区:video_player 后端显示 Flutter 视图;原生后端为透明占位,
-                // 由置顶的 SurfaceView 在此矩形渲染。点击放大回全屏。
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: expand,
-                    child: backend.buildView(),
-                  ),
-                ),
-              ],
-            ),
           ),
         );
       },

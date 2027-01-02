@@ -19,6 +19,8 @@ class MainActivity : FlutterActivity() {
     private val diagChannel = "diag/logcat"
     private var nativeEngine: NativeVideoEngine? = null
     private var pipEligible = false
+    private var pipVideoWidth = 16
+    private var pipVideoHeight = 9
     private var pipChannel: MethodChannel? = null
 
     override fun getTransparencyMode(): TransparencyMode = TransparencyMode.transparent
@@ -29,6 +31,21 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
+    private fun buildPipParams(): android.app.PictureInPictureParams? {
+        if (android.os.Build.VERSION.SDK_INT < 26) return null
+        val builder = android.app.PictureInPictureParams.Builder()
+        val w = if (pipVideoWidth > 0) pipVideoWidth else 16
+        val h = if (pipVideoHeight > 0) pipVideoHeight else 9
+        val ratio = (w.toDouble() / h.toDouble()).coerceIn(0.42, 2.38)
+        val num = (ratio * 1000).toInt().coerceAtLeast(420)
+        builder.setAspectRatio(android.util.Rational(num, 1000))
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            builder.setSeamlessResizeEnabled(true)
+            builder.setAutoEnterEnabled(pipEligible)
+        }
+        return builder.build()
+    }
+
     // 回到桌面(用户主动离开)时,若允许 → 进系统画中画
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
@@ -37,8 +54,10 @@ class MainActivity : FlutterActivity() {
                 android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
         if (pipEligible && supported) {
             try {
-                enterPictureInPictureMode(
-                    android.app.PictureInPictureParams.Builder().build())
+                val params = buildPipParams()
+                if (params != null) {
+                    enterPictureInPictureMode(params)
+                }
             } catch (_: Exception) {}
         }
     }
@@ -118,12 +137,29 @@ class MainActivity : FlutterActivity() {
             .setStreamHandler(engine)
 
         // 系统画中画(PiP):Flutter 侧用 setEligible 声明"当前可进 PiP"
-        // (仅播放进行中且开关打开时为 true);回桌面(onUserLeaveHint)再据此进 PiP。
+        // (仅直播视频播放进行中且开关打开时为 true);回桌面(onUserLeaveHint)再据此进 PiP。
         pipChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "native_pip")
         pipChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "setEligible" -> {
-                    pipEligible = call.arguments as? Boolean ?: false
+                    when (val args = call.arguments) {
+                        is Boolean -> pipEligible = args
+                        is Map<*, *> -> {
+                            pipEligible = (args["eligible"] as? Boolean) ?: false
+                            val w = (args["width"] as? Number)?.toInt() ?: 0
+                            val h = (args["height"] as? Number)?.toInt() ?: 0
+                            if (w > 0 && h > 0) {
+                                pipVideoWidth = w
+                                pipVideoHeight = h
+                            }
+                        }
+                        else -> pipEligible = false
+                    }
+                    if (android.os.Build.VERSION.SDK_INT >= 26) {
+                        try {
+                            buildPipParams()?.let { setPictureInPictureParams(it) }
+                        } catch (_: Exception) {}
+                    }
                     result.success(null)
                 }
                 else -> result.notImplemented()

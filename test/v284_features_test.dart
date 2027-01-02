@@ -171,8 +171,8 @@ void main() {
     });
 
     test('WhisperController defaults to auto language, suspends in background, and MediaProvider/VideoPlayerBackend stay leak-free', () async {
-      expect(kAppVersion, '2.8.4');
-      expect(kAppUserAgent, 'XPlayer/2.8.4');
+      expect(kAppVersion, '2.8.5');
+      expect(kAppUserAgent, 'XPlayer/2.8.5');
 
       var transcribeCalls = 0;
       final controller = WhisperController(

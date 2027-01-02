@@ -20,6 +20,8 @@ class WhisperAudioSampler {
   );
 
   final Set<String> _seenSegments = <String>{};
+  String? _lastSampledSegment;
+  int? _lastSampledSequence;
   int _tempCounter = 0;
 
   /// Converts 16-bit signed little-endian mono PCM bytes into float32 [-1, 1].
@@ -35,8 +37,10 @@ class WhisperAudioSampler {
     return out;
   }
 
-  /// Removes DC bias and applies bounded gain normalization so quiet broadcast
-  /// streams (-24 LUFS to -35 dBFS) present clear speech energy to whisper.cpp.
+  /// Removes DC bias and applies transient-resistant percentile gain
+  /// normalization so quiet broadcast speech (-24 LUFS to -35 dBFS) and short
+  /// utterances remain clearly audible to whisper.cpp even when a brief pop/click
+  /// transient occurs in the same window.
   static Float32List normalizeSpeechPcm(Float32List samples) {
     if (samples.isEmpty) return samples;
     var mean = 0.0;
@@ -46,45 +50,92 @@ class WhisperAudioSampler {
     }
     mean /= samples.length;
 
-    var peak = 0.0;
-    var sumSq = 0.0;
-    for (var i = 0; i < samples.length; i++) {
-      final raw = samples[i];
-      final centered = raw.isFinite ? (raw - mean) : 0.0;
-      final absVal = centered.abs();
-      if (absVal > peak) peak = absVal;
-      sumSq += centered * centered;
+    const frameSize = 1600; // 100 ms @ 16 kHz
+    final activeFramePeaks = <double>[];
+    var globalPeak = 0.0;
+    var globalSumSq = 0.0;
+
+    for (var start = 0; start < samples.length; start += frameSize) {
+      final end = math.min(start + frameSize, samples.length);
+      final len = end - start;
+      var framePeak = 0.0;
+      var frameSumSq = 0.0;
+      for (var i = start; i < end; i++) {
+        final raw = samples[i];
+        final centered = raw.isFinite ? (raw - mean) : 0.0;
+        final absVal = centered.abs();
+        if (absVal > framePeak) framePeak = absVal;
+        if (absVal > globalPeak) globalPeak = absVal;
+        final sq = centered * centered;
+        frameSumSq += sq;
+        globalSumSq += sq;
+      }
+      final frameRms = math.sqrt(frameSumSq / len);
+      if (frameRms >= 0.00032 && framePeak >= 0.0012) {
+        // Cap ultra-high-crest single-sample clicks by 3.2 * frameRms so
+        // isolated click transients cannot suppress speech gain estimation.
+        activeFramePeaks.add(math.min(framePeak, frameRms * 3.2));
+      }
     }
-    final rms = math.sqrt(sumSq / samples.length);
-    // Leave pure digital silence unboosted so noise floor is not amplified.
-    final gain = (rms < 0.00035 || peak <= 1e-6)
-        ? 1.0
-        : (0.78 / peak).clamp(1.0, 14.0);
+
+    final globalRms = math.sqrt(globalSumSq / samples.length);
+    double gain = 1.0;
+    if (activeFramePeaks.isNotEmpty) {
+      activeFramePeaks.sort();
+      final pIdx = ((activeFramePeaks.length - 1) * 0.75).floor();
+      final refPeak = activeFramePeaks[pIdx];
+      if (refPeak > 1e-6) {
+        gain = (0.78 / refPeak).clamp(1.0, 16.0);
+      }
+    } else if (globalRms >= 0.00032 && globalPeak > 1e-6) {
+      gain = (0.78 / globalPeak).clamp(1.0, 14.0);
+    }
 
     final out = Float32List(samples.length);
     for (var i = 0; i < samples.length; i++) {
       final raw = samples[i];
       final centered = raw.isFinite ? (raw - mean) : 0.0;
-      out[i] = (centered * gain).clamp(-0.96, 0.96);
+      final scaled = centered * gain;
+      final absVal = scaled.abs();
+      if (absVal <= 0.85) {
+        out[i] = scaled;
+      } else {
+        // Soft-knee saturation keeps isolated clicks <= 0.96 without clipping speech.
+        final compressed =
+            0.85 + 0.11 * (1.0 - math.exp(-(absVal - 0.85) * 6.0));
+        out[i] = (scaled.isNegative ? -compressed : compressed).clamp(
+          -0.96,
+          0.96,
+        );
+      }
     }
     return out;
   }
 
-  /// Returns true when [samples] contain enough acoustic energy to warrant
-  /// running a `whisper.cpp` inference pass.
+  /// Returns true when [samples] contain speech energy in any 100 ms sub-frame,
+  /// preventing short spoken phrases surrounded by silence from being skipped.
   static bool hasAudibleSpeechEnergy(Float32List samples) {
     if (samples.length < 800) return false;
-    var peak = 0.0;
-    var sumSq = 0.0;
-    for (var i = 0; i < samples.length; i++) {
-      final v = samples[i];
-      if (!v.isFinite) continue;
-      final absVal = v.abs();
-      if (absVal > peak) peak = absVal;
-      sumSq += v * v;
+    const frameSize = 1600; // 100 ms @ 16 kHz
+    for (var start = 0; start < samples.length; start += frameSize) {
+      final end = math.min(start + frameSize, samples.length);
+      final len = end - start;
+      if (len < 400) break;
+      var framePeak = 0.0;
+      var frameSumSq = 0.0;
+      for (var i = start; i < end; i++) {
+        final v = samples[i];
+        if (!v.isFinite) continue;
+        final absVal = v.abs();
+        if (absVal > framePeak) framePeak = absVal;
+        frameSumSq += v * v;
+      }
+      final frameRms = math.sqrt(frameSumSq / len);
+      if (frameRms >= 0.00032 && framePeak >= 0.0014) {
+        return true;
+      }
     }
-    final rms = math.sqrt(sumSq / samples.length);
-    return rms >= 0.00035 && peak >= 0.0015;
+    return false;
   }
 
   /// Encodes 16 kHz mono float32 samples into a standard RIFF/WAVE PCM16 buffer
@@ -275,6 +326,8 @@ class WhisperAudioSampler {
 
   void resetSession() {
     _seenSegments.clear();
+    _lastSampledSegment = null;
+    _lastSampledSequence = null;
   }
 
   Future<String> _nextTempWavPath() async {
@@ -291,13 +344,25 @@ class WhisperAudioSampler {
     );
   }
 
-  /// Extracts a ~4.6 second 16 kHz mono float32 PCM window from [streamUrl]
+  /// Computes how many HLS segments behind the live edge the audio sampler
+  /// should read so recognized subtitles match the buffered video currently on screen.
+  static int computeLiveStartSegments(Duration? liveBufferDelay) {
+    if (liveBufferDelay == null || liveBufferDelay <= Duration.zero) {
+      return 2;
+    }
+    final bufferedSec = liveBufferDelay.inMilliseconds / 1000.0;
+    // Typical IPTV HLS target segment duration is ~3-4s.
+    return (bufferedSec / 3.2).round().clamp(1, 6);
+  }
+
+  /// Extracts a ~3.6 second 16 kHz mono float32 PCM window from [streamUrl]
   /// and normalizes speech amplitude for `ggml-org/whisper.cpp`.
   Future<Float32List> sampleStreamWindow(
     String streamUrl, {
     Map<String, String> headers = const {},
-    Duration duration = const Duration(milliseconds: 4600),
+    Duration duration = const Duration(milliseconds: 3600),
     Duration? startOffset,
+    Duration? liveBufferDelay,
   }) async {
     final trimmed = streamUrl.trim();
     if (trimmed.isEmpty) return Float32List(0);
@@ -306,31 +371,51 @@ class WhisperAudioSampler {
     if (!trimmed.contains('://') && trimmed.toLowerCase().endsWith('.wav')) {
       final file = File(trimmed);
       if (await file.exists()) {
-        return normalizeSpeechPcm(
-          parseWavToFloat32Mono16k(await file.readAsBytes()),
-        );
+        final full = parseWavToFloat32Mono16k(await file.readAsBytes());
+        if (startOffset != null && startOffset > Duration.zero) {
+          final startSample =
+              ((startOffset.inMilliseconds * targetSampleRate) ~/ 1000).clamp(
+                0,
+                full.length,
+              );
+          final endSample =
+              (startSample +
+                      ((duration.inMilliseconds * targetSampleRate) ~/ 1000))
+                  .clamp(startSample, full.length);
+          return normalizeSpeechPcm(
+            Float32List.sublistView(full, startSample, endSample),
+          );
+        }
+        return normalizeSpeechPcm(full);
       }
     }
 
+    final liveStartSegments = computeLiveStartSegments(liveBufferDelay);
+
     // 2. Primary cross-platform in-app libmpv (`ao=pcm`) extractor.
-    // Works on Windows, macOS (App Sandbox safe), Linux, Android, and iOS
-    // across HLS (master/audio renditions/fMP4/AES-128), MPEG-TS, FLV, RTMP,
-    // RTSP, MP4, AAC, HE-AAC, AC-3, E-AC-3, MP2, MP3, and Opus without any
-    // external ffmpeg binary.
     final mpvSamples = await _sampleWithBundledMpv(
       trimmed,
       headers: headers,
       duration: duration,
       startOffset: startOffset,
+      hlsLiveStartSegments: liveStartSegments,
     );
     if (mpvSamples.isNotEmpty) {
       return normalizeSpeechPcm(mpvSamples);
     }
 
     // Resolve HLS media/audio segment target for segment-level fallbacks.
+    final lagSegments =
+        liveBufferDelay != null && liveBufferDelay > Duration.zero
+        ? (liveStartSegments - 1).clamp(0, 4)
+        : 0;
     final resolvedTarget = startOffset != null
         ? trimmed
-        : await resolveLiveAudioTarget(trimmed, headers: headers);
+        : await resolveLiveAudioTarget(
+            trimmed,
+            headers: headers,
+            liveLagSegments: lagSegments,
+          );
 
     if (resolvedTarget != trimmed) {
       final segMpvSamples = await _sampleWithBundledMpv(
@@ -404,6 +489,7 @@ class WhisperAudioSampler {
     required Map<String, String> headers,
     required Duration duration,
     Duration? startOffset,
+    int? hlsLiveStartSegments,
   }) async {
     try {
       final wavPath = await _nextTempWavPath();
@@ -413,6 +499,7 @@ class WhisperAudioSampler {
         outputWavPath: wavPath,
         duration: duration,
         startOffset: startOffset,
+        hlsLiveStartSegments: hlsLiveStartSegments,
         userAgent: kAppUserAgent,
       );
       if (wavBytes.isEmpty) return Float32List(0);
@@ -434,9 +521,13 @@ class WhisperAudioSampler {
   /// - Preserves the media playlist URL when `#EXT-X-KEY` encryption or
   ///   `#EXT-X-MAP` fMP4 initialization segments are present so demuxers have
   ///   full decryption/init context.
+  /// - Advances strictly forward in chronological segment order (using
+  ///   `#EXT-X-MEDIA-SEQUENCE` and last sampled segment position) so consecutive
+  ///   live calls never walk backward or skip intermediate segments.
   Future<String> resolveLiveAudioTarget(
     String url, {
     required Map<String, String> headers,
+    int liveLagSegments = 0,
     int depth = 0,
   }) async {
     if (depth > 3) return url;
@@ -501,6 +592,7 @@ class WhisperAudioSampler {
       return resolveLiveAudioTarget(
         bestAudioUri,
         headers: headers,
+        liveLagSegments: liveLagSegments,
         depth: depth + 1,
       );
     }
@@ -514,6 +606,7 @@ class WhisperAudioSampler {
             return resolveLiveAudioTarget(
               childUrl,
               headers: headers,
+              liveLagSegments: liveLagSegments,
               depth: depth + 1,
             );
           }
@@ -532,27 +625,73 @@ class WhisperAudioSampler {
       return url;
     }
 
-    // 4. Plain TS/AAC media playlist -> pick latest unseen segment at live edge.
+    // 4. Plain TS/AAC media playlist -> advance strictly chronologically.
+    int? mediaSeqBase;
     final mediaSegments = <String>[];
     for (final line in lines) {
-      if (!line.startsWith('#')) {
+      if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
+        mediaSeqBase = int.tryParse(
+          line.substring('#EXT-X-MEDIA-SEQUENCE:'.length).trim(),
+        );
+      } else if (!line.startsWith('#')) {
         mediaSegments.add(baseUri.resolve(line).toString());
       }
     }
     if (mediaSegments.isEmpty) return url;
 
-    final tailStart = mediaSegments.length > 3 ? mediaSegments.length - 3 : 0;
-    for (var i = mediaSegments.length - 1; i >= tailStart; i--) {
-      final seg = mediaSegments[i];
-      if (!_seenSegments.contains(seg)) {
-        _seenSegments.add(seg);
-        if (_seenSegments.length > 48) {
-          _seenSegments.remove(_seenSegments.first);
-        }
-        return seg;
+    int chosenIdx;
+    if (mediaSeqBase != null && _lastSampledSequence != null) {
+      final targetSeq = _lastSampledSequence! + 1;
+      final relIdx = targetSeq - mediaSeqBase;
+      if (relIdx >= 0 && relIdx < mediaSegments.length) {
+        chosenIdx = relIdx;
+      } else if (relIdx < 0) {
+        // Playlist rolled ahead past our last sequence: resume from earliest
+        // segment in the active live tail so we don't jump straight to the future.
+        chosenIdx = (mediaSegments.length - 3).clamp(
+          0,
+          mediaSegments.length - 1,
+        );
+      } else {
+        // Playlist has not rolled a new segment yet: hold at current live tail.
+        chosenIdx = mediaSegments.length - 1;
       }
+    } else if (_lastSampledSegment != null) {
+      final lastIdx = mediaSegments.indexOf(_lastSampledSegment!);
+      if (lastIdx >= 0 && lastIdx + 1 < mediaSegments.length) {
+        chosenIdx = lastIdx + 1;
+      } else if (lastIdx == mediaSegments.length - 1) {
+        chosenIdx = lastIdx;
+      } else {
+        // Previous segment scrolled out of playlist window; pick first unseen in tail.
+        final tailStart = (mediaSegments.length - 3).clamp(
+          0,
+          mediaSegments.length - 1,
+        );
+        chosenIdx = mediaSegments.length - 1;
+        for (var i = tailStart; i < mediaSegments.length; i++) {
+          if (!_seenSegments.contains(mediaSegments[i])) {
+            chosenIdx = i;
+            break;
+          }
+        }
+      }
+    } else {
+      // Initial segment anchor: align with requested live lag (default 0 = live edge).
+      final lag = liveLagSegments.clamp(0, mediaSegments.length - 1);
+      chosenIdx = mediaSegments.length - 1 - lag;
     }
-    return mediaSegments.last;
+
+    final chosen = mediaSegments[chosenIdx];
+    _lastSampledSegment = chosen;
+    if (mediaSeqBase != null) {
+      _lastSampledSequence = mediaSeqBase + chosenIdx;
+    }
+    _seenSegments.add(chosen);
+    if (_seenSegments.length > 64) {
+      _seenSegments.remove(_seenSegments.first);
+    }
+    return chosen;
   }
 
   Future<Uint8List?> _httpFetchBytes(

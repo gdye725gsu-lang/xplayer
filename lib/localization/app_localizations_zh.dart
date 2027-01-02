@@ -1109,4 +1109,74 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get whisperError => 'whisper.cpp 语音识别暂不可用';
+
+  @override
+  String get errorDetails => '详细信息';
+
+  @override
+  String get errorDetailsTitle => '播放异常详细信息';
+
+  @override
+  String get copyErrorDetails => '复制详情';
+
+  @override
+  String get errorDetailsCopied => '详细信息已复制';
+
+  @override
+  String get errTitlePermissionDenied => '访问权限被拒绝';
+
+  @override
+  String get errPromptPermissionDenied =>
+      '服务器拒绝了当前播放请求（HTTP 401/403），可能存在鉴权或地区访问限制，请点击刷新或切换其他源。';
+
+  @override
+  String get errTitleSourceExpired => '直播源已过期';
+
+  @override
+  String get errPromptSourceExpired =>
+      '当前直播链接或鉴权令牌已过期失效（HTTP 404/410），请刷新播放列表或切换其他源。';
+
+  @override
+  String get errTitleUnsupportedMethod => '不支持的请求方式';
+
+  @override
+  String get errPromptUnsupportedMethod =>
+      '源服务器拒绝了当前请求方法或协议（HTTP 405/501），请点击刷新或切换其他源。';
+
+  @override
+  String get errTitleRateLimited => '请求过于频繁';
+
+  @override
+  String get errPromptRateLimited => '短时间内请求频率过高触发源站限流（HTTP 429），请稍候片刻再点击刷新重试。';
+
+  @override
+  String get errTitleOriginServer => '源站服务器错误';
+
+  @override
+  String get errPromptOriginServer =>
+      '上游直播源站服务器异常或暂时不可用（HTTP 5xx），请点击刷新重试或切换其他源。';
+
+  @override
+  String get errTitleTimeoutOrReset => '链接超时或连接被重置';
+
+  @override
+  String get errPromptTimeoutOrReset => '直播链接响应超时或网络连接被重置，请检查网络环境后点击刷新重试。';
+
+  @override
+  String get errPromptGeneral => '当前直播源暂时无法播放，可点击刷新重新加载，或查看详细信息排查原因。';
+
+  @override
+  String get errDetailCategory => '异常情况';
+
+  @override
+  String get errDetailHttpStatus => 'HTTP 状态码';
+
+  @override
+  String get errDetailEngine => '播放内核';
+
+  @override
+  String get errDetailFormat => '流媒体格式';
+
+  @override
+  String get errDetailRaw => '诊断详情';
 }

@@ -6,6 +6,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -228,16 +229,16 @@ XPLAYER_WHISPER_API char* xplayer_whisper_transcribe_pcm(
     wparams.print_special = false;
     wparams.translate = (translate != 0);
     wparams.no_context = true;
-    wparams.no_timestamps = true;
+    wparams.no_timestamps = false;
     wparams.single_segment = false;
     wparams.suppress_blank = true;
-    wparams.suppress_nst = false;
+    wparams.suppress_nst = true;
     wparams.temperature = 0.0f;
     wparams.temperature_inc = 0.2f;
     wparams.entropy_thold = 2.4f;
-    wparams.logprob_thold = -1.0f;
-    wparams.no_speech_thold = 0.6f;
-    wparams.max_tokens = 64;
+    wparams.logprob_thold = -1.2f;
+    wparams.no_speech_thold = 0.72f;
+    wparams.max_tokens = 0;
     wparams.n_threads =
         n_threads > 0 ? (n_threads > 8 ? 8 : n_threads) : 4;
     wparams.detect_language = false;
@@ -259,7 +260,19 @@ XPLAYER_WHISPER_API char* xplayer_whisper_transcribe_pcm(
       }
     }
 
-    if (whisper_full(ctx, wparams, samples, n_samples) != 0) {
+    // Pad at least 240 ms of trailing silence (and ensure minimum 1.25 s total
+    // buffer) so STFT mel frames at the window tail never clip final syllables.
+    constexpr int32_t kTailPadSamples = 3840;   // 240 ms @ 16 kHz
+    constexpr int32_t kMinTotalSamples = 20000; // 1.25 s @ 16 kHz
+    const int32_t target_len =
+        (n_samples + kTailPadSamples) < kMinTotalSamples
+            ? kMinTotalSamples
+            : (n_samples + kTailPadSamples);
+    std::vector<float> padded(static_cast<size_t>(target_len), 0.0f);
+    std::memcpy(padded.data(), samples,
+                static_cast<size_t>(n_samples) * sizeof(float));
+
+    if (whisper_full(ctx, wparams, padded.data(), target_len) != 0) {
       output = nullptr;
       return;
     }
@@ -268,7 +281,7 @@ XPLAYER_WHISPER_API char* xplayer_whisper_transcribe_pcm(
     std::string combined;
     for (int i = 0; i < n_segments; ++i) {
       const float no_speech = whisper_full_get_segment_no_speech_prob(ctx, i);
-      if (no_speech > 0.85f) {
+      if (no_speech > 0.88f) {
         continue;
       }
       const char* seg = whisper_full_get_segment_text(ctx, i);
@@ -281,6 +294,116 @@ XPLAYER_WHISPER_API char* xplayer_whisper_transcribe_pcm(
       combined.append(piece);
     }
     output = copy_c_string(combined);
+  });
+  return output;
+}
+
+XPLAYER_WHISPER_API char* xplayer_whisper_transcribe_timed(
+    void* ctx_ptr,
+    const float* samples,
+    int32_t n_samples,
+    const char* language,
+    int32_t translate,
+    int32_t n_threads) {
+  if (!ctx_ptr || !samples || n_samples <= 0) {
+    return copy_c_string("");
+  }
+  std::lock_guard<std::mutex> lock(g_bridge_mutex);
+  auto* ctx = static_cast<struct whisper_context*>(ctx_ptr);
+
+  char* output = nullptr;
+  run_with_large_stack([&]() {
+    struct whisper_full_params wparams =
+        whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    wparams.print_realtime = false;
+    wparams.print_progress = false;
+    wparams.print_timestamps = false;
+    wparams.print_special = false;
+    wparams.translate = (translate != 0);
+    wparams.no_context = true;
+    wparams.no_timestamps = false;
+    wparams.single_segment = false;
+    wparams.suppress_blank = true;
+    wparams.suppress_nst = true;
+    wparams.temperature = 0.0f;
+    wparams.temperature_inc = 0.2f;
+    wparams.entropy_thold = 2.4f;
+    wparams.logprob_thold = -1.2f;
+    wparams.no_speech_thold = 0.72f;
+    wparams.max_tokens = 0;
+    wparams.n_threads =
+        n_threads > 0 ? (n_threads > 8 ? 8 : n_threads) : 4;
+    wparams.detect_language = false;
+
+    std::string lang_storage;
+    const bool multilingual = whisper_is_multilingual(ctx) != 0;
+    if (!multilingual) {
+      wparams.language = "en";
+      wparams.translate = false;
+    } else if (!language || language[0] == '\0' ||
+               std::strcmp(language, "auto") == 0) {
+      wparams.language = "auto";
+    } else {
+      lang_storage = language;
+      if (whisper_lang_id(lang_storage.c_str()) < 0) {
+        wparams.language = "auto";
+      } else {
+        wparams.language = lang_storage.c_str();
+      }
+    }
+
+    const int32_t max_audio_ms =
+        static_cast<int32_t>((static_cast<int64_t>(n_samples) * 1000) / 16000);
+    constexpr int32_t kTailPadSamples = 3840;
+    constexpr int32_t kMinTotalSamples = 20000;
+    const int32_t target_len =
+        (n_samples + kTailPadSamples) < kMinTotalSamples
+            ? kMinTotalSamples
+            : (n_samples + kTailPadSamples);
+    std::vector<float> padded(static_cast<size_t>(target_len), 0.0f);
+    std::memcpy(padded.data(), samples,
+                static_cast<size_t>(n_samples) * sizeof(float));
+
+    if (whisper_full(ctx, wparams, padded.data(), target_len) != 0) {
+      output = nullptr;
+      return;
+    }
+
+    const int n_segments = whisper_full_n_segments(ctx);
+    std::string encoded;
+    for (int i = 0; i < n_segments; ++i) {
+      const float no_speech = whisper_full_get_segment_no_speech_prob(ctx, i);
+      if (no_speech > 0.88f) {
+        continue;
+      }
+      const char* seg = whisper_full_get_segment_text(ctx, i);
+      if (!seg) continue;
+      std::string piece = trim_whitespace(seg);
+      for (char& ch : piece) {
+        if (ch == '\t' || ch == '\r' || ch == '\n') {
+          ch = ' ';
+        }
+      }
+      piece = trim_whitespace(piece);
+      if (piece.empty()) continue;
+
+      int64_t t0_ms = whisper_full_get_segment_t0(ctx, i) * 10;
+      int64_t t1_ms = whisper_full_get_segment_t1(ctx, i) * 10;
+      if (t0_ms < 0) t0_ms = 0;
+      if (max_audio_ms > 0 && t0_ms > max_audio_ms) t0_ms = max_audio_ms;
+      if (t1_ms < t0_ms) t1_ms = t0_ms;
+      if (max_audio_ms > 0 && t1_ms > max_audio_ms + 300) {
+        t1_ms = max_audio_ms + 300;
+      }
+
+      encoded.append(std::to_string(t0_ms));
+      encoded.push_back('\t');
+      encoded.append(std::to_string(t1_ms));
+      encoded.push_back('\t');
+      encoded.append(piece);
+      encoded.push_back('\n');
+    }
+    output = copy_c_string(encoded);
   });
   return output;
 }

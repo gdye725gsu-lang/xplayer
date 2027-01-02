@@ -131,7 +131,13 @@ class MediaKitBackend implements XPlayerBackend {
     if (_disposed || _notifier.value.hasError) return;
     _cancelAudioRecovery();
     final status = _diagnostics.value['httpStatus'];
-    final description = status == null ? message : 'HTTP $status: $message';
+    final netDetail = _diagnostics.value['networkErrorDetail'] as String?;
+    var description = status == null ? message : 'HTTP $status: $message';
+    if (netDetail != null &&
+        netDetail.isNotEmpty &&
+        !description.toLowerCase().contains(netDetail.toLowerCase())) {
+      description = '$description ($netDetail)';
+    }
     _update(
       _notifier.value.copyWith(hasError: true, errorDescription: description),
     );
@@ -414,6 +420,12 @@ class MediaKitBackend implements XPlayerBackend {
             'httpStatus': int.parse(status.group(1)!),
           };
         }
+        if (_networkFailureLogRegex.hasMatch(entry.text)) {
+          _diagnostics.value = {
+            ..._diagnostics.value,
+            'networkErrorDetail': redactPlaybackLog(entry.text.trim()),
+          };
+        }
         if (entry.level == 'error' && entry.prefix.startsWith('ao/')) {
           _diagnostics.value = {
             ..._diagnostics.value,
@@ -554,22 +566,50 @@ class MediaKitBackend implements XPlayerBackend {
         ..._diagnostics.value,
         'initializationStage': 'manifest',
       };
+      final preferLowBw =
+          (softwareDecoding &&
+              configuration.lowerBandwidthOnSoftwareFallback) ||
+          configuration.weakNetworkMode;
       final prepared = configuration.resolveHlsVariants
           ? await prepareHlsStartup(
               source,
-              preferLowerBandwidth:
-                  softwareDecoding &&
-                  configuration.lowerBandwidthOnSoftwareFallback,
+              preferLowerBandwidth: preferLowBw,
               timeout: configuration.hlsProbeTimeout,
+              slowNetworkThreshold: configuration.slowManifestThreshold,
             )
           : source;
       final manifestReadyMs = _startupWatch.elapsedMilliseconds;
       if (_disposed) throw StateError('Playback cancelled');
-      if (source.format == StreamFormat.hls) {
+      final scheme = Uri.tryParse(prepared.url)?.scheme.toLowerCase() ?? '';
+      final isHttp = scheme == 'http' || scheme == 'https';
+      if (source.format != StreamFormat.file) {
+        // Bound initial demuxer probing to 512 KB / 1 s so MPEG-TS, FLV, and
+        // HLS live streams render their first keyframe rapidly in weak networks.
+        await native.setProperty('demuxer-lavf-probesize', '524288');
         await native.setProperty('demuxer-lavf-analyzeduration', '1');
-        final startSegments = configuration.hlsLiveStartSegments;
-        if (startSegments != null &&
-            const ['http', 'https'].contains(Uri.parse(prepared.url).scheme)) {
+      }
+      if (isHttp && source.format != StreamFormat.file) {
+        for (final opt in const [
+          'reconnect=1',
+          'reconnect_streamed=1',
+          'reconnect_on_network_error=1',
+          'reconnect_delay_max=4',
+        ]) {
+          try {
+            await native.command([
+              'change-list',
+              'demuxer-lavf-o',
+              'append',
+              opt,
+            ]);
+          } catch (_) {}
+        }
+      }
+      if (source.format == StreamFormat.hls) {
+        final startSegments =
+            configuration.hlsLiveStartSegments ??
+            (configuration.weakNetworkMode ? 3 : null);
+        if (startSegments != null && isHttp) {
           // Preserve the protocol whitelist and segment retry options that
           // media_kit has already put in the demuxer's key/value list.
           await native.command([
@@ -586,10 +626,7 @@ class MediaKitBackend implements XPlayerBackend {
         'manifestReadyMs': manifestReadyMs,
         'hlsRenditionSelected': prepared.url != source.url,
         if (prepared.url != source.url)
-          'hlsSelection':
-              softwareDecoding && configuration.lowerBandwidthOnSoftwareFallback
-              ? 'lowerBandwidth'
-              : 'highestBandwidth',
+          'hlsSelection': preferLowBw ? 'lowerBandwidth' : 'highestBandwidth',
       };
       if (audioOutputDriver != null) {
         await (player.platform as mk.NativePlayer).setProperty(
@@ -679,7 +716,15 @@ class MediaKitBackend implements XPlayerBackend {
         .toList();
   }
 
-  static final RegExp _httpErrorRegex = RegExp(r'HTTP error (\d{3})\b');
+  static final RegExp _httpErrorRegex = RegExp(
+    r'(?:HTTP error|Server returned|response code:?|status(?:\s+code)?:?)\s*(\d{3})\b',
+    caseSensitive: false,
+  );
+
+  static final RegExp _networkFailureLogRegex = RegExp(
+    r'(connection timed out|timed out|connection reset|reset by peer|connection refused|broken pipe|method not allowed|too many requests|forbidden|unauthorized|410 gone|bad gateway|service unavailable|gateway timeout|protocol not found)',
+    caseSensitive: false,
+  );
 
   @override
   Future<void> selectAudioTrack(String id) async {

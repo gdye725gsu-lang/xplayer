@@ -20,6 +20,7 @@ Future<PlaybackSource> prepareHlsStartup(
   PlaybackSource source, {
   bool preferLowerBandwidth = false,
   Duration timeout = const Duration(seconds: 3),
+  Duration? slowNetworkThreshold,
 }) async {
   final uri = Uri.parse(source.url);
   if (source.format != StreamFormat.hls ||
@@ -32,6 +33,7 @@ Future<PlaybackSource> prepareHlsStartup(
       .firstOrNull
       ?.value;
   Future<PlaybackSource> resolve() async {
+    final probeWatch = Stopwatch()..start();
     final request = await client.getUrl(uri);
     source.headers.forEach(request.headers.set);
     final response = await request.close();
@@ -50,6 +52,7 @@ Future<PlaybackSource> prepareHlsStartup(
       }
       if (bytes.length > 256 * 1024) return source;
     }
+    probeWatch.stop();
     final text = utf8
         .decode(bytes, allowMalformed: true)
         .replaceFirst('\uFEFF', '');
@@ -91,9 +94,15 @@ Future<PlaybackSource> prepareHlsStartup(
     }
     if (choices.isEmpty || attributes != null) return source;
     choices.sort((a, b) => a.bandwidth.compareTo(b.bandwidth));
-    return source.withUrl(
-      (preferLowerBandwidth ? choices.first : choices.last).url,
-    );
+    final slowNetwork =
+        slowNetworkThreshold != null &&
+        probeWatch.elapsed >= slowNetworkThreshold;
+    final selected = preferLowerBandwidth
+        ? choices.first
+        : slowNetwork
+        ? choices[(choices.length - 1) ~/ 3]
+        : choices.last;
+    return source.withUrl(selected.url);
   }
 
   try {

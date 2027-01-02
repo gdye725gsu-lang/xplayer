@@ -7,6 +7,8 @@ class PlaybackConfiguration {
     this.hlsProbeTimeout = const Duration(seconds: 3),
     this.resolveHlsVariants = true,
     this.lowerBandwidthOnSoftwareFallback = true,
+    this.weakNetworkMode = false,
+    this.slowManifestThreshold = const Duration(milliseconds: 1100),
     this.hlsLiveStartSegments,
     this.audioPacketRecoveryTimeout = const Duration(seconds: 3),
     this.audioPacketErrorLimit = 8,
@@ -17,6 +19,8 @@ class PlaybackConfiguration {
   final Duration hlsProbeTimeout;
   final bool resolveHlsVariants;
   final bool lowerBandwidthOnSoftwareFallback;
+  final bool weakNetworkMode;
+  final Duration? slowManifestThreshold;
 
   /// How many segments back from the HLS live edge to start. A larger value
   /// can absorb short reads at the cost of live latency. Null keeps the native
@@ -35,6 +39,14 @@ class PlaybackConfiguration {
       if (entry.value <= Duration.zero) {
         throw ArgumentError.value(entry.value, entry.key, 'Must be positive');
       }
+    }
+    if (slowManifestThreshold != null &&
+        slowManifestThreshold! <= Duration.zero) {
+      throw ArgumentError.value(
+        slowManifestThreshold,
+        'slowManifestThreshold',
+        'Must be positive',
+      );
     }
     if (audioPacketErrorLimit < 1) {
       throw ArgumentError.value(
@@ -61,5 +73,12 @@ class PlaybackConfiguration {
   Map<String, String> get nativeNetworkProperties => {
     'network-timeout': (networkTimeout.inMilliseconds / 1000).toString(),
     'cache-on-disk': 'no',
+    'cache': 'yes',
+    'cache-secs': weakNetworkMode ? '30' : '20',
+    'demuxer-max-bytes': weakNetworkMode ? '50331648' : '33554432',
+    'demuxer-max-back-bytes': '8388608',
+    'cache-pause': 'yes',
+    'cache-pause-initial': 'no',
+    'cache-pause-wait': weakNetworkMode ? '1.2' : '0.7',
   };
 }

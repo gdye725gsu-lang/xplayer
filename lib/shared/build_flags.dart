@@ -14,5 +14,5 @@ const bool kStoreBuild = bool.fromEnvironment(
 );
 
 /// 统一的应用 HTTP User-Agent 标识。
-const String kAppVersion = '2.8.4';
+const String kAppVersion = '2.8.5';
 const String kAppUserAgent = 'XPlayer/$kAppVersion';

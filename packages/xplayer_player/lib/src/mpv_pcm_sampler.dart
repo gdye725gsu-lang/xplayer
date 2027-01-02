@@ -34,9 +34,10 @@ class MpvPcmSampler {
     String url, {
     Map<String, String> headers = const {},
     required String outputWavPath,
-    Duration duration = const Duration(milliseconds: 4600),
+    Duration duration = const Duration(milliseconds: 3600),
     Duration? startOffset,
-    String userAgent = 'XPlayer/2.8.4',
+    int? hlsLiveStartSegments,
+    String userAgent = 'XPlayer/2.8.5',
   }) async {
     final trimmed = url.trim();
     if (trimmed.isEmpty) return Uint8List(0);
@@ -77,7 +78,7 @@ class MpvPcmSampler {
         return Uint8List(0);
       }
 
-      final windowSec = (duration.inMilliseconds / 1000.0).clamp(1.5, 12.0);
+      final windowSec = (duration.inMilliseconds / 1000.0).clamp(1.2, 12.0);
       final targetPcmBytes = 44 + (16000 * 2 * windowSec).round();
 
       await native.setProperty('vid', 'no');
@@ -87,7 +88,9 @@ class MpvPcmSampler {
       await native.setProperty('mute', 'no');
       await native.setProperty('cache-on-disk', 'no');
       await native.setProperty('network-timeout', '7');
+      await native.setProperty('demuxer-lavf-probesize', '262144');
       await native.setProperty('demuxer-lavf-analyzeduration', '1');
+      await native.setProperty('audio-pitch-correction', 'no');
       if (startOffset != null && startOffset > Duration.zero) {
         final offsetSec = startOffset.inMilliseconds / 1000.0;
         await native.setProperty('start', '+${offsetSec.toStringAsFixed(2)}');
@@ -105,12 +108,13 @@ class MpvPcmSampler {
       if (source.format == StreamFormat.hls &&
           startOffset == null &&
           (scheme == 'http' || scheme == 'https')) {
+        final liveIndex = (hlsLiveStartSegments ?? 2).clamp(1, 6);
         try {
           await native.command([
             'change-list',
             'demuxer-lavf-o',
             'append',
-            'live_start_index=-2',
+            'live_start_index=-$liveIndex',
           ]);
         } catch (_) {}
       }
@@ -146,7 +150,7 @@ class MpvPcmSampler {
         }),
       );
 
-      pollTimer = Timer.periodic(const Duration(milliseconds: 160), (_) {
+      pollTimer = Timer.periodic(const Duration(milliseconds: 80), (_) {
         if (done.isCompleted) return;
         try {
           if (outFile.existsSync() && outFile.lengthSync() >= targetPcmBytes) {

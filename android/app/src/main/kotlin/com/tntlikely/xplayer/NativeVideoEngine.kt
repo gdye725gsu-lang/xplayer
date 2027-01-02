@@ -146,6 +146,7 @@ class NativeVideoEngine(
         }
         return when (profile) {
             "vod" -> intArrayOf(15000, 45000, 3000, 10000)
+            "weak_live" -> intArrayOf(12000, 45000, 1000, 3500)
             else -> intArrayOf(8000, 30000, 1500, 5000)
         }
     }
@@ -169,7 +170,16 @@ class NativeVideoEngine(
             }
             val p = player!!
             surfaceView?.holder?.surface?.let { p.setVideoSurface(it) }
-            p.setMediaItem(MediaItem.Builder().setUri(url).setMimeType(mimeType).build())
+            val mediaBuilder = MediaItem.Builder().setUri(url).setMimeType(mimeType)
+            if (profile != "vod") {
+                mediaBuilder.setLiveConfiguration(
+                    MediaItem.LiveConfiguration.Builder()
+                        .setMinPlaybackSpeed(0.96f)
+                        .setMaxPlaybackSpeed(1.04f)
+                        .build()
+                )
+            }
+            p.setMediaItem(mediaBuilder.build())
             p.prepare()
         }
     }
@@ -182,15 +192,36 @@ class NativeVideoEngine(
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(b[0], b[1], b[2], b[3])
+            .setBackBuffer(5000, false)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
+        val errorPolicy = object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
+            override fun getMinimumLoadableRetryCount(dataType: Int): Int {
+                return if (profile == "weak_live") 6 else 4
+            }
+
+            override fun getRetryDelayMsFor(loadErrorInfo: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                val ex = loadErrorInfo.exception
+                if (ex is HttpDataSource.InvalidResponseCodeException) {
+                    val code = ex.responseCode
+                    // Definitive client policy rejections fail fast instead of stalling.
+                    if (code == 401 || code == 403 || code == 404 || code == 405 || code == 410 || code == 429) {
+                        return C.TIME_UNSET
+                    }
+                }
+                return (loadErrorInfo.errorCount * 650L).coerceAtMost(3500L)
+            }
+        }
+        val mediaSourceFactory = DefaultMediaSourceFactory(
+            DefaultDataSource.Factory(context, DefaultHttpDataSource.Factory()
+                .setDefaultRequestProperties(headers)
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(10000)
+                .setReadTimeoutMs(15000))
+        ).setLoadErrorHandlingPolicy(errorPolicy)
         val p = ExoPlayer.Builder(context, renderers)
             .setLoadControl(loadControl)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(
-                DefaultDataSource.Factory(context, DefaultHttpDataSource.Factory()
-                    .setDefaultRequestProperties(headers)
-                    .setAllowCrossProtocolRedirects(true)
-                    .setConnectTimeoutMs(10000)
-                    .setReadTimeoutMs(15000))))
+            .setMediaSourceFactory(mediaSourceFactory)
             .build()
         p.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
         p.addListener(object : Player.Listener {
@@ -224,10 +255,21 @@ class NativeVideoEngine(
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
-                val httpError = generateSequence<Throwable>(error) { it.cause }
-                    .take(8).filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
-                emit(mapOf("event" to "error", "code" to error.errorCodeName,
-                    "msg" to (error.message ?: ""), "httpStatus" to httpError?.responseCode))
+                val chain = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
+                val httpError = chain.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+                val rootCause = chain.lastOrNull()
+                val causeDetail = if (rootCause != null && rootCause !== error) {
+                    "${rootCause.javaClass.simpleName}: ${rootCause.message ?: ""}"
+                } else ""
+                val fullMsg = listOf(error.message ?: "", causeDetail)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" | ")
+                emit(mapOf(
+                    "event" to "error",
+                    "code" to error.errorCodeName,
+                    "msg" to fullMsg,
+                    "httpStatus" to httpError?.responseCode
+                ))
             }
         })
         // 透出真实音频解码器名(确认是否走了 FFmpeg 软解):ffmpeg 前缀 = 软解。

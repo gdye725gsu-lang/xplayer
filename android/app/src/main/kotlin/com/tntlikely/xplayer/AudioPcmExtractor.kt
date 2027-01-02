@@ -45,7 +45,7 @@ object AudioPcmExtractor {
             ) {
                 val hasUa = effectiveHeaders.keys.any { it.equals("User-Agent", ignoreCase = true) }
                 if (!hasUa) {
-                    effectiveHeaders["User-Agent"] = "XPlayer/2.8.4"
+                    effectiveHeaders["User-Agent"] = "XPlayer/2.8.5"
                 }
                 extractor.setDataSource(url, effectiveHeaders)
             } else if (effectiveHeaders.isNotEmpty()) {
