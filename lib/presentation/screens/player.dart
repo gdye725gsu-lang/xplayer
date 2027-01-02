@@ -17,11 +17,13 @@ import 'package:xplayer/presentation/widgets/cast_device_sheet.dart';
 import 'package:xplayer/presentation/widgets/operation_hint_dialog.dart';
 import 'package:xplayer/presentation/widgets/player_actions_widget.dart';
 import 'package:xplayer/presentation/widgets/player_dialogs.dart';
+import 'package:xplayer/presentation/widgets/player_error_overlay.dart';
 import 'package:xplayer/providers/global_provider.dart';
 import 'package:xplayer/providers/media_provider.dart';
 import 'package:xplayer/providers/mini_player_controller.dart';
 import 'package:xplayer/services/log_store.dart';
 import 'package:xplayer/services/player/native_player_backend.dart';
+import 'package:xplayer/services/player/playback_error_classifier.dart';
 import 'package:xplayer/services/player/player_backend_factory.dart';
 import 'package:xplayer/services/player/player_backend_selector.dart';
 import 'package:xplayer/services/player/stall_detector.dart';
@@ -30,7 +32,6 @@ import 'package:xplayer/services/player/x_player_backend.dart';
 import 'package:xplayer/services/sleep_timer.dart';
 import 'package:xplayer/services/whisper/whisper_controller.dart';
 import 'package:xplayer/shared/components/x_icon_button.dart';
-import 'package:xplayer/shared/components/x_text_button.dart';
 import 'package:xplayer/shared/theme/app_tokens.dart';
 import 'package:xplayer/utils/hls_probe.dart';
 import 'package:xplayer/utils/logger_util.dart';
@@ -116,6 +117,14 @@ class _PlayerScreenState extends State<PlayerScreen>
   final FocusNode _infoFocus = FocusNode(debugLabel: 'streamInfo');
 
   PlayState _playState = PlayState.idle;
+
+  // 弱网自适应与失败诊断状态
+  bool _weakNetworkMode = false;
+  bool _userLockedQuality = false;
+  String? _lastErrorDescription;
+  int? _lastHttpStatus;
+  String _lastErrorEngine = '';
+  int _totalErrorAttempts = 0;
 
   // 信息浮层
   Map<String, dynamic> _streamInfo = {};
@@ -229,7 +238,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (Platform.isAndroid) {
       _pipChannel.setMethodCallHandler((call) async {
         if (call.method == 'pipModeChanged') {
-          _inPip = call.arguments == true;
+          final nextPip = call.arguments == true;
+          if (_inPip != nextPip && mounted) {
+            setState(() => _inPip = nextPip);
+          } else {
+            _inPip = nextPip;
+          }
           if (_inPip && _controlsVisible && mounted) {
             _closeControlsIfOpen();
           }
@@ -251,6 +265,26 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
       return v.position;
     };
+    _whisperController.playbackSyncProvider = () {
+      if (!_hasBackend) return null;
+      final v = _backend.notifier.value;
+      if (!v.isInitialized) return null;
+      final diag = _backend.diagnostics?.value;
+      final bufferedMs =
+          ((diag?['bufferedMs'] ?? diag?['demuxerCacheMs']) as num?)?.toInt() ??
+          0;
+      return WhisperPlaybackSyncSnapshot(
+        position: v.position,
+        duration: v.duration,
+        buffered: Duration(milliseconds: bufferedMs < 0 ? 0 : bufferedMs),
+        isPlaying: v.isPlaying && !_pauseIntended,
+        isBuffering:
+            v.isBuffering ||
+            _playState == PlayState.buffering ||
+            _playState == PlayState.loading ||
+            _playState == PlayState.retrying,
+      );
+    };
     unawaited(_whisperController.loadPreferences());
     if (_playUrl.isNotEmpty) {
       _whisperController.updateStream(
@@ -267,7 +301,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _maybeShowOperationHint() async {
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool('player_hint_seen') ?? false) return;
-    if (!mounted) return;
+    if (!mounted || _inPip) return;
     await OperationHintDialog.show(context);
     await prefs.setBool('player_hint_seen', true);
     if (mounted) _focusNode.requestFocus();
@@ -283,6 +317,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       _channels = mediaProvider.channels;
       _currentIndex = _findChannelIndex(_channels, _channel);
       _qualityOverrideUrl = null;
+      _userLockedQuality = false;
+      _weakNetworkMode = false;
       _hlsProbe = null;
       _hlsProbedLink = null;
       _audioTracks = [];
@@ -302,6 +338,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         _backend.play();
       }
     } else if (pausePlaybackWhenHidden(_playbackPlatform) &&
+        !_inPip &&
         (state == AppLifecycleState.paused ||
             state == AppLifecycleState.hidden)) {
       _whisperController.pauseForBackground();
@@ -335,6 +372,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _infoScroll.dispose();
     _infoFocus.dispose();
     _whisperController.playbackOffsetProvider = null;
+    _whisperController.playbackSyncProvider = null;
     if (_ownsWhisperController) {
       _whisperController.dispose();
     }
@@ -358,7 +396,10 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   XPlayerBackend _createBackend() {
     _playbackPlan ??= _newPlaybackPlan();
-    return createPlayerBackend(_playbackPlan!.current);
+    return createPlayerBackend(
+      _playbackPlan!.current,
+      weakNetwork: _weakNetworkMode,
+    );
   }
 
   Future<void> _releaseBackend(XPlayerBackend backend) async {
@@ -368,6 +409,123 @@ class _PlayerScreenState extends State<PlayerScreen>
     try {
       await backend.dispose();
     } catch (_) {}
+  }
+
+  void _recordErrorSnapshot(String? errorDescription) {
+    final diagStatus = _hasBackend
+        ? (_backend.diagnostics?.value['httpStatus'] as num?)?.toInt()
+        : null;
+    final parsedStatus = PlaybackErrorClassifier.extractHttpStatus(
+      errorDescription,
+      diagStatus,
+    );
+    if (parsedStatus != null) {
+      _lastHttpStatus = parsedStatus;
+    }
+    final engineName = _playbackPlan?.current.name ?? '';
+    if (engineName.isNotEmpty) {
+      _lastErrorEngine = engineName;
+    }
+    final cleaned = redactPlaybackLog((errorDescription ?? '').trim());
+    if (cleaned.isNotEmpty) {
+      // Preserve a specific HTTP/network error message if a subsequent fallback
+      // decoder only reports a generic failure.
+      final existingDiag = PlaybackErrorClassifier.classify(
+        errorDescription: _lastErrorDescription,
+        httpStatus: _lastHttpStatus,
+        url: _playUrl,
+      );
+      final incomingDiag = PlaybackErrorClassifier.classify(
+        errorDescription: cleaned,
+        httpStatus: parsedStatus,
+        url: _playUrl,
+      );
+      if (_lastErrorDescription == null ||
+          _lastErrorDescription!.isEmpty ||
+          incomingDiag.kind != PlaybackFailureKind.general ||
+          existingDiag.kind == PlaybackFailureKind.general) {
+        _lastErrorDescription = cleaned;
+      }
+    }
+  }
+
+  /// Automatically steps down to a lower-bitrate HLS variant when repeated
+  /// buffering indicates weak network bandwidth and the user has not locked a quality.
+  bool _tryStepDownHlsBitrateForWeakNetwork() {
+    if (_userLockedQuality) return false;
+    final variants = _hlsProbe?.variants;
+    if (variants == null || variants.length < 2) return false;
+    // variants are sorted descending by bandwidth (highest -> lowest).
+    if (_qualityOverrideUrl == null) {
+      final midIdx = (variants.length ~/ 2).clamp(1, variants.length - 1);
+      _qualityOverrideUrl = variants[midIdx].url;
+      return true;
+    }
+    final curIdx = variants.indexWhere((v) => v.url == _qualityOverrideUrl);
+    if (curIdx >= 0 && curIdx + 1 < variants.length) {
+      _qualityOverrideUrl = variants[curIdx + 1].url;
+      return true;
+    }
+    return false;
+  }
+
+  void _enterFailedState(int token) {
+    _setPipEligible(false);
+    setState(() {
+      _playState = PlayState.failed;
+    });
+    final currentDiag = PlaybackErrorClassifier.classify(
+      errorDescription: _lastErrorDescription,
+      httpStatus: _lastHttpStatus,
+      url: _playUrl,
+    );
+    // If the native player swallowed the HTTP status / network cause, run a
+    // fast zero-body diagnostic probe to enrich the prompt and details sheet.
+    if (currentDiag.kind == PlaybackFailureKind.general &&
+        _lastHttpStatus == null &&
+        _playUrl.isNotEmpty) {
+      final urlSnapshot = _playUrl;
+      final headersSnapshot = _playSource.headers;
+      unawaited(
+        PlaybackErrorClassifier.probeHttpFailure(
+          url: urlSnapshot,
+          headers: headersSnapshot,
+        ).then((probe) {
+          if (!mounted ||
+              token != _loadToken ||
+              _playState != PlayState.failed) {
+            return;
+          }
+          if (probe.httpStatus != null && probe.httpStatus! >= 400) {
+            setState(() {
+              _lastHttpStatus = probe.httpStatus;
+              if (probe.errorDetail != null && probe.errorDetail!.isNotEmpty) {
+                _lastErrorDescription =
+                    (_lastErrorDescription == null ||
+                        _lastErrorDescription!.isEmpty)
+                    ? probe.errorDetail
+                    : '${probe.errorDetail} · $_lastErrorDescription';
+              }
+            });
+          } else if (probe.errorDetail != null &&
+              probe.errorDetail!.isNotEmpty) {
+            final enriched = PlaybackErrorClassifier.classify(
+              errorDescription: probe.errorDetail,
+              url: urlSnapshot,
+            );
+            if (enriched.kind != PlaybackFailureKind.general) {
+              setState(() {
+                _lastErrorDescription =
+                    (_lastErrorDescription == null ||
+                        _lastErrorDescription!.isEmpty)
+                    ? probe.errorDetail
+                    : '${probe.errorDetail} · $_lastErrorDescription';
+              });
+            }
+          }
+        }),
+      );
+    }
   }
 
   Future<void> _initializePlayer({bool fresh = true}) async {
@@ -390,6 +548,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       _retryTimes = 0;
       _bufferingRetryTimes = 0;
       _stallRetryTimes = 0;
+      _totalErrorAttempts = 0;
+      _lastErrorDescription = null;
+      _lastHttpStatus = null;
+      _lastErrorEngine = '';
       _playbackPlan = null;
     }
     _isHandlingError = false;
@@ -406,6 +568,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (token != _loadToken || !mounted) return;
 
     if (_playUrl.isEmpty) {
+      _lastErrorDescription = 'Empty stream URL';
       setState(() => _playState = PlayState.failed);
       return;
     }
@@ -437,15 +600,20 @@ class _PlayerScreenState extends State<PlayerScreen>
       );
       LogStore.instance.i(
         'player',
-        '播放内核: ${_playbackPlan!.current.name}, 格式: ${source.format.name}',
+        '播放内核: ${_playbackPlan!.current.name}${_weakNetworkMode ? " (weak-net)" : ""}, 格式: ${source.format.name}',
       );
-      _maybeProbeHls();
+      final initTimeout = _weakNetworkMode
+          ? const Duration(seconds: 25)
+          : const Duration(seconds: 18);
       await backend
           .initialize(_playUrl, headers: source.headers)
-          .timeout(const Duration(seconds: 22));
+          .timeout(initTimeout);
       if (token != _loadToken || !mounted) return;
       await backend.play();
       if (token != _loadToken || !mounted) return;
+      // Defer background HLS variant probing until after first-frame playout
+      // begins so startup never competes with a duplicate manifest HTTP socket.
+      _maybeProbeHls();
       if (backend.diagnostics == null) {
         const MethodChannel('diag/logcat')
             .invokeMethod<Map>('probeStream', {'url': _playUrl})
@@ -458,11 +626,15 @@ class _PlayerScreenState extends State<PlayerScreen>
             })
             .catchError((_) => null);
       }
+      final ttff = _loadStartedAt != null
+          ? DateTime.now().difference(_loadStartedAt!).inMilliseconds
+          : null;
+      if (ttff != null && ttff >= 4500) {
+        _weakNetworkMode = true;
+      }
       setState(() {
         _playState = PlayState.playing;
-        _ttffMs = _loadStartedAt != null
-            ? DateTime.now().difference(_loadStartedAt!).inMilliseconds
-            : null;
+        _ttffMs = ttff;
       });
       _listenToVideoController();
       _setPipEligible(true);
@@ -472,8 +644,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       _backend
           .getAudioTracks()
           .then((t) {
-            if (token == _loadToken && mounted)
+            if (token == _loadToken && mounted) {
               setState(() => _audioTracks = t);
+            }
           })
           .catchError((_) {});
     } catch (e) {
@@ -488,6 +661,29 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _handleLoadError({String? errorDescription}) {
     if (!mounted) return;
+    _totalErrorAttempts++;
+    _recordErrorSnapshot(errorDescription);
+    final diagnosis = PlaybackErrorClassifier.classify(
+      errorDescription: _lastErrorDescription,
+      httpStatus: _lastHttpStatus,
+      url: _playUrl,
+    );
+
+    if (diagnosis.kind == PlaybackFailureKind.timeoutOrReset) {
+      _weakNetworkMode = true;
+    }
+
+    // Definitive HTTP client policy errors (401/403/405/410/429) will reject
+    // every decoder identically; surface the prompt immediately without
+    // amplifying 429 rate limits across 4 engines x 3 retries.
+    if (diagnosis.isDefinitiveHttpRejection) {
+      Logger.error(
+        '播放请求被源站拒绝(${diagnosis.statusBadge}): ${_channel.name} | ${redactPlaybackLog(_sourceLink)}',
+      );
+      _enterFailedState(_loadToken);
+      return;
+    }
+
     if (_playbackPlan?.advance(errorDescription: errorDescription) ?? false) {
       LogStore.instance.w('player', '切换播放内核: ${_playbackPlan!.current.name}');
       setState(() => _playState = PlayState.retrying);
@@ -502,8 +698,13 @@ class _PlayerScreenState extends State<PlayerScreen>
       setState(() {
         _playState = PlayState.retrying;
       });
+      final backoffMs = switch (_retryTimes) {
+        1 => 500,
+        2 => 1100,
+        _ => 2000,
+      };
       _retryTimer?.cancel();
-      _retryTimer = Timer(const Duration(milliseconds: 700), () {
+      _retryTimer = Timer(Duration(milliseconds: backoffMs), () {
         if (!mounted) return;
         _initializePlayer(fresh: false);
       });
@@ -511,9 +712,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       Logger.error(
         '播放视频失败(重试 $_retryTimes 次仍失败): ${_channel.name} | ${redactPlaybackLog(_sourceLink)}',
       );
-      setState(() {
-        _playState = PlayState.failed;
-      });
+      _enterFailedState(_loadToken);
     }
   }
 
@@ -565,6 +764,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
       return;
     }
+    _weakNetworkMode = true;
     final kind = posStalled ? '位置停滞' : '画面帧停滞';
     final snap =
         'pos=${v.position.inSeconds}s frames=$frames '
@@ -572,6 +772,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         'state=$_playState pauseIntended=$_pauseIntended';
     if (_stallRetryTimes < 3) {
       _stallRetryTimes += 1;
+      _tryStepDownHlsBitrateForWeakNetwork();
       Logger.error('检测到播放卡死[$kind],重连($_stallRetryTimes/3): ${_channel.name}');
       LogStore.instance.w(
         'player',
@@ -582,13 +783,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     } else if (_playbackPlan?.advance() ?? false) {
       _initializePlayer(fresh: false);
     } else {
+      _recordErrorSnapshot('Connection timed out or stream stalled ($kind)');
       Logger.error(
         '播放视频失败(卡死重连超限): ${_channel.name} | ${redactPlaybackLog(_sourceLink)}',
       );
       LogStore.instance.e('player', '✖ 卡死重连 3 次仍未恢复[$kind] $snap');
-      setState(() {
-        _playState = PlayState.failed;
-      });
+      _enterFailedState(_loadToken);
     }
   }
 
@@ -602,6 +802,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!_hasBackend || !mounted) return;
     final value = _backend.notifier.value;
     _updateWakelock(value.isPlaying && !value.hasError);
+    if (value.isInitialized && value.size.width > 0 && value.size.height > 0) {
+      _setPipEligible(value.isPlaying && !value.hasError);
+    }
 
     if (_playState == PlayState.loading || _playState == PlayState.retrying) {
       return;
@@ -614,26 +817,32 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (!_isHandlingBuffering) {
         _isHandlingBuffering = true;
         _bufferingTimer?.cancel();
-        _bufferingTimer = Timer(const Duration(seconds: 15), () {
+        final bufferDeadline = _weakNetworkMode
+            ? const Duration(seconds: 20)
+            : const Duration(seconds: 15);
+        _bufferingTimer = Timer(bufferDeadline, () {
           if (!mounted || !_hasBackend) {
             _isHandlingBuffering = false;
             return;
           }
           if (_backend.notifier.value.isBuffering) {
+            _weakNetworkMode = true;
             if (_bufferingRetryTimes < 3) {
               _bufferingRetryTimes += 1;
+              _tryStepDownHlsBitrateForWeakNetwork();
               if (_bufferingRetryTimes >= 2) _playbackPlan?.advance();
               Logger.debug('长时间缓冲，从直播边缘重连...($_bufferingRetryTimes/3)');
               _initializePlayer(fresh: false);
             } else if (_playbackPlan?.advance() ?? false) {
               _initializePlayer(fresh: false);
             } else {
+              _recordErrorSnapshot(
+                'Stream buffering timed out under weak network conditions',
+              );
               Logger.error(
                 '播放视频失败(长时间缓冲超限): ${_channel.name} | ${redactPlaybackLog(_sourceLink)}',
               );
-              setState(() {
-                _playState = PlayState.failed;
-              });
+              _enterFailedState(_loadToken);
             }
           }
           _isHandlingBuffering = false;
@@ -643,7 +852,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         _bufHideTimer?.cancel();
         _bufHideTimer = null;
         if (_playState != PlayState.buffering && _bufShowTimer == null) {
-          _bufShowTimer = Timer(const Duration(milliseconds: 1000), () {
+          _bufShowTimer = Timer(const Duration(milliseconds: 1150), () {
             _bufShowTimer = null;
             if (mounted && _hasBackend && _backend.notifier.value.isBuffering) {
               setState(() => _playState = PlayState.buffering);
@@ -675,7 +884,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         setState(() => _playState = PlayState.playing);
       }
       if (_playState == PlayState.buffering && _bufHideTimer == null) {
-        _bufHideTimer = Timer(const Duration(milliseconds: 800), () {
+        _bufHideTimer = Timer(const Duration(milliseconds: 650), () {
           _bufHideTimer = null;
           if (mounted &&
               _hasBackend &&
@@ -764,6 +973,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       setState(() {
         _sourceLink = link;
         _qualityOverrideUrl = null;
+        _userLockedQuality = false;
+        _weakNetworkMode = false;
         _hlsProbe = null;
         _hlsProbedLink = null;
         _audioTracks = [];
@@ -902,6 +1113,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       _sourceLink = _resolveSourceLink(newChannel);
       _currentIndex = _findChannelIndex(_channels, newChannel);
       _qualityOverrideUrl = null;
+      _userLockedQuality = false;
+      _weakNetworkMode = false;
       _hlsProbe = null;
       _hlsProbedLink = null;
       _audioTracks = [];
@@ -920,6 +1133,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       _sourceLink = _resolveSourceLink(newChannel);
       _currentIndex = newIndex;
       _qualityOverrideUrl = null;
+      _userLockedQuality = false;
+      _weakNetworkMode = false;
       _hlsProbe = null;
       _hlsProbedLink = null;
       _audioTracks = [];
@@ -1085,6 +1300,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     ) async {
       setState(() {
         _qualityOverrideUrl = variantUrl;
+        _userLockedQuality = variantUrl != null;
       });
       unawaited(_initializePlayer());
     });
@@ -1572,87 +1788,38 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Widget _buildFailedView(BuildContext context) {
-    final l = AppLocalizations.of(context)!;
     final title = _channel.name.isNotEmpty ? _channel.name : _channel.id;
     final multiSource = _distinctSourceCount > 1;
-    return Center(
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 420),
-        margin: const EdgeInsets.symmetric(horizontal: 24),
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 28),
-        decoration: BoxDecoration(
-          color: const Color(0xEB12151C),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x80000000),
-              blurRadius: 24,
-              offset: Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: AppTokens.error.withValues(alpha: 0.14),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: AppTokens.error.withValues(alpha: 0.35),
-                ),
-              ),
-              alignment: Alignment.center,
-              child: const Icon(
-                Icons.wifi_off_rounded,
-                color: Colors.redAccent,
-                size: 32,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              l.loadingFailed,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70, fontSize: 14),
-            ),
-            const SizedBox(height: 22),
-            Wrap(
-              spacing: 12,
-              runSpacing: 10,
-              alignment: WrapAlignment.center,
-              children: [
-                XTextButton(
-                  text: l.retry,
-                  autofocus: true,
-                  type: XTextButtonType.primary,
-                  onPressed: _initializePlayer,
-                ),
-                if (multiSource)
-                  XTextButton(
-                    text: l.sourceSwitch,
-                    onPressed: () => _showSourceSwitcher(context),
-                  ),
-                XTextButton(text: l.back, onPressed: _handleBack),
-              ],
-            ),
-          ],
-        ),
-      ),
+    final rawDesc =
+        _lastErrorDescription ??
+        (_hasBackend ? _backend.notifier.value.errorDescription : null);
+    final diagnosis = PlaybackErrorClassifier.classify(
+      errorDescription: rawDesc,
+      httpStatus: _lastHttpStatus,
+      url: _playUrl,
+    );
+    final engineName = _lastErrorEngine.isNotEmpty
+        ? _lastErrorEngine
+        : (_playbackPlan?.current.name ?? '—');
+    final formatName = _playUrl.isEmpty
+        ? '—'
+        : _playSource.format.name.toUpperCase();
+    final retryCount = _retryTimes > 0 ? _retryTimes : _totalErrorAttempts;
+
+    return PlayerErrorOverlay(
+      channelTitle: title,
+      sourceUrl: _playUrl,
+      diagnosis: diagnosis,
+      engineName: engineName,
+      streamFormat: formatName,
+      retryCount: retryCount,
+      hasMultipleSources: multiSource,
+      onRefresh: () {
+        _weakNetworkMode = false;
+        _initializePlayer(fresh: true);
+      },
+      onSwitchSource: multiSource ? () => _showSourceSwitcher(context) : null,
+      onBack: _handleBack,
     );
   }
 
@@ -1663,17 +1830,33 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _setPipEligible(bool eligible) {
     if (!Platform.isAndroid || _isTv) return;
-    _pipChannel.invokeMethod('setEligible', eligible && pipOnLeave.value);
+    final v = _hasBackend ? _backend.notifier.value : const XPlayerValue();
+    final liveAllowed =
+        eligible &&
+        pipOnLeave.value &&
+        _hasBackend &&
+        isLiveVideoContent(url: _playUrl, value: v);
+    _pipChannel.invokeMethod('setEligible', {
+      'eligible': liveAllowed,
+      'width': v.size.width > 0 ? v.size.width.round() : 16,
+      'height': v.size.height > 0 ? v.size.height.round() : 9,
+    });
   }
 
   void _setSurfaceMini() {
     if (!_hasBackend) return;
+    final isAndroidMobile =
+        defaultTargetPlatform == TargetPlatform.android && !_isTv;
     final media = MediaQuery.of(context);
-    final rect = miniVideoRect(media.size, media.padding);
+    final rect = miniVideoRect(
+      media.size,
+      media.padding,
+      videoOnly: isAndroidMobile,
+    );
     _backend.setSurfaceBounds(rect, media.devicePixelRatio);
   }
 
-  /// 返回:小窗开 && 在播 → 交接小窗续播(不销毁);否则正常关闭。
+  /// 返回:小窗开 && 在播 && (Android 手机版仅限直播视频画面) → 交接小窗续播(不销毁);否则正常关闭。
   void _handleBack() {
     final mini = Provider.of<MiniPlayerController>(context, listen: false);
     if (!_hasBackend) {
@@ -1682,7 +1865,15 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
     final v = _backend.notifier.value;
-    if (miniPlayerOnExit.value && _hasBackend && v.isPlaying && !v.hasError) {
+    final isAndroidMobile =
+        defaultTargetPlatform == TargetPlatform.android && !_isTv;
+    final liveEligible =
+        !isAndroidMobile || isLiveVideoContent(url: _playUrl, value: v);
+    if (miniPlayerOnExit.value &&
+        _hasBackend &&
+        v.isPlaying &&
+        !v.hasError &&
+        liveEligible) {
       _handedOff = true;
       _setSurfaceMini();
       final favs = Provider.of<MediaProvider>(
@@ -1706,6 +1897,23 @@ class _PlayerScreenState extends State<PlayerScreen>
     final isTv = context.select<GlobalProvider, bool>((g) => g.isTV);
     final isAndroidMobile =
         defaultTargetPlatform == TargetPlatform.android && !isTv;
+
+    // Android mobile Picture-in-Picture pop-up view: display ONLY live video content
+    // without background chrome, buttons, subtitles, OSDs, or status badges.
+    if (isAndroidMobile && _inPip) {
+      final liveReady =
+          backendReady &&
+          isLiveVideoContent(url: _playUrl, value: _backend.notifier.value);
+      return Scaffold(
+        backgroundColor: (_hasBackend && _backend is NativePlayerBackend)
+            ? Colors.transparent
+            : Colors.black,
+        body: Center(
+          child: liveReady ? _backend.buildView() : const SizedBox.shrink(),
+        ),
+      );
+    }
+
     final showQuickBack =
         !isTv &&
         !_controlsVisible &&

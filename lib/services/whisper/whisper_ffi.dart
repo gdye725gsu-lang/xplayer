@@ -17,22 +17,24 @@ typedef _InitDart = Pointer<Void> Function(Pointer<Uint8> modelPath);
 typedef _FreeNative = Void Function(Pointer<Void> ctx);
 typedef _FreeDart = void Function(Pointer<Void> ctx);
 
-typedef _TranscribeNative = Pointer<Uint8> Function(
-  Pointer<Void> ctx,
-  Pointer<Float> samples,
-  Int32 nSamples,
-  Pointer<Uint8> language,
-  Int32 translate,
-  Int32 nThreads,
-);
-typedef _TranscribeDart = Pointer<Uint8> Function(
-  Pointer<Void> ctx,
-  Pointer<Float> samples,
-  int nSamples,
-  Pointer<Uint8> language,
-  int translate,
-  int nThreads,
-);
+typedef _TranscribeNative =
+    Pointer<Uint8> Function(
+      Pointer<Void> ctx,
+      Pointer<Float> samples,
+      Int32 nSamples,
+      Pointer<Uint8> language,
+      Int32 translate,
+      Int32 nThreads,
+    );
+typedef _TranscribeDart =
+    Pointer<Uint8> Function(
+      Pointer<Void> ctx,
+      Pointer<Float> samples,
+      int nSamples,
+      Pointer<Uint8> language,
+      int translate,
+      int nThreads,
+    );
 
 typedef _DetectedLangNative = Pointer<Uint8> Function(Pointer<Void> ctx);
 typedef _DetectedLangDart = Pointer<Uint8> Function(Pointer<Void> ctx);
@@ -46,14 +48,53 @@ typedef _AllocDart = Pointer<Void> Function(int byteSize);
 typedef _FreeMemNative = Void Function(Pointer<Void> ptr);
 typedef _FreeMemDart = void Function(Pointer<Void> ptr);
 
+class WhisperTimedSegment {
+  final int startMs;
+  final int endMs;
+  final String text;
+
+  const WhisperTimedSegment({
+    required this.startMs,
+    required this.endMs,
+    required this.text,
+  });
+}
+
 class WhisperTranscriptionResult {
   final String text;
   final String detectedLanguage;
+  final List<WhisperTimedSegment> segments;
 
   const WhisperTranscriptionResult({
     required this.text,
     this.detectedLanguage = '',
+    this.segments = const [],
   });
+}
+
+List<WhisperTimedSegment> parseWhisperTimedSegments(String raw) {
+  if (raw.trim().isEmpty) return const [];
+  final out = <WhisperTimedSegment>[];
+  for (final line in const LineSplitter().convert(raw)) {
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) continue;
+    final firstTab = trimmed.indexOf('\t');
+    if (firstTab <= 0) continue;
+    final secondTab = trimmed.indexOf('\t', firstTab + 1);
+    if (secondTab <= firstTab) continue;
+    final startMs = int.tryParse(trimmed.substring(0, firstTab));
+    final endMs = int.tryParse(trimmed.substring(firstTab + 1, secondTab));
+    final text = trimmed.substring(secondTab + 1).trim();
+    if (startMs == null || endMs == null || text.isEmpty) continue;
+    out.add(
+      WhisperTimedSegment(
+        startMs: startMs < 0 ? 0 : startMs,
+        endMs: endMs < startMs ? startMs : endMs,
+        text: text,
+      ),
+    );
+  }
+  return out;
 }
 
 DynamicLibrary? _openWhisperDynamicLibrary([String? explicitPath]) {
@@ -263,9 +304,16 @@ class WhisperEngine {
           final raw =
               await reply.first.timeout(const Duration(seconds: 30)) as Map?;
           if (raw != null && raw['ok'] == true) {
+            final timedRaw = raw['timed'] as String? ?? '';
+            final segments = parseWhisperTimedSegments(timedRaw);
+            final textFromTimed = segments.isNotEmpty
+                ? segments.map((s) => s.text).join(' ').trim()
+                : '';
+            final rawText = (raw['text'] as String? ?? '').trim();
             return WhisperTranscriptionResult(
-              text: (raw['text'] as String? ?? '').trim(),
+              text: rawText.isNotEmpty ? rawText : textFromTimed,
               detectedLanguage: (raw['lang'] as String? ?? '').trim(),
+              segments: segments,
             );
           }
         } catch (_) {
@@ -313,7 +361,7 @@ class WhisperEngine {
       final wavBytes = WhisperAudioSampler.float32ToWav16kMono(samples);
 
       final request = http.MultipartRequest('POST', Uri.parse(endpoint));
-      request.fields['response_format'] = 'json';
+      request.fields['response_format'] = 'verbose_json';
       request.fields['temperature'] = '0.0';
       request.fields['language'] = language.isEmpty ? 'auto' : language;
       if (translateToEnglish) {
@@ -334,7 +382,36 @@ class WhisperEngine {
       if (decoded is Map) {
         final text = (decoded['text']?.toString() ?? '').trim();
         final lang = (decoded['language']?.toString() ?? '').trim();
-        return WhisperTranscriptionResult(text: text, detectedLanguage: lang);
+        final segments = <WhisperTimedSegment>[];
+        final rawSegs = decoded['segments'];
+        if (rawSegs is List) {
+          for (final item in rawSegs) {
+            if (item is! Map) continue;
+            final segText = (item['text']?.toString() ?? '').trim();
+            if (segText.isEmpty) continue;
+            final t0 = (item['t0'] as num?)?.toInt() != null
+                ? ((item['t0'] as num).toInt() * 10)
+                : (((item['start'] as num?)?.toDouble() ?? 0.0) * 1000).round();
+            final t1 = (item['t1'] as num?)?.toInt() != null
+                ? ((item['t1'] as num).toInt() * 10)
+                : (((item['end'] as num?)?.toDouble() ?? (t0 / 1000.0)) * 1000)
+                      .round();
+            segments.add(
+              WhisperTimedSegment(
+                startMs: t0 < 0 ? 0 : t0,
+                endMs: t1 < t0 ? t0 : t1,
+                text: segText,
+              ),
+            );
+          }
+        }
+        return WhisperTranscriptionResult(
+          text: text.isNotEmpty
+              ? text
+              : segments.map((s) => s.text).join(' ').trim(),
+          detectedLanguage: lang,
+          segments: segments,
+        );
       }
       return WhisperTranscriptionResult(text: body.trim());
     } catch (_) {
@@ -446,6 +523,7 @@ void _whisperWorkerMain(List<Object?> initArgs) {
   late final _InitDart initFn;
   late final _FreeDart freeFn;
   late final _TranscribeDart transcribeFn;
+  _TranscribeDart? transcribeTimedFn;
   late final _DetectedLangDart detectedLangFn;
   late final _FreeTextDart freeTextFn;
   late final _AllocDart allocFn;
@@ -457,6 +535,14 @@ void _whisperWorkerMain(List<Object?> initArgs) {
     transcribeFn = lib.lookupFunction<_TranscribeNative, _TranscribeDart>(
       'xplayer_whisper_transcribe_pcm',
     );
+    try {
+      transcribeTimedFn = lib
+          .lookupFunction<_TranscribeNative, _TranscribeDart>(
+            'xplayer_whisper_transcribe_timed',
+          );
+    } catch (_) {
+      transcribeTimedFn = null;
+    }
     detectedLangFn = lib.lookupFunction<_DetectedLangNative, _DetectedLangDart>(
       'xplayer_whisper_detected_lang',
     );
@@ -526,7 +612,7 @@ void _whisperWorkerMain(List<Object?> initArgs) {
         final rawCount = msg['nSamples'] as int? ?? floatList.length;
         final count = rawCount.clamp(0, floatList.length);
         if (count <= 0) {
-          reply?.send({'ok': true, 'text': '', 'lang': ''});
+          reply?.send({'ok': true, 'text': '', 'timed': '', 'lang': ''});
           return;
         }
         final lang = msg['language'] as String? ?? 'auto';
@@ -543,16 +629,11 @@ void _whisperWorkerMain(List<Object?> initArgs) {
         }
 
         Pointer<Uint8> resPtr = nullptr;
+        final usedTimed = transcribeTimedFn != null;
         try {
           cSamples.asTypedList(count).setRange(0, count, floatList);
-          resPtr = transcribeFn(
-            ctx,
-            cSamples,
-            count,
-            cLang,
-            translate,
-            threads,
-          );
+          final fn = transcribeTimedFn ?? transcribeFn;
+          resPtr = fn(ctx, cSamples, count, cLang, translate, threads);
         } finally {
           freeMemFn(cSamples.cast<Void>());
           freeMemFn(cLang.cast<Void>());
@@ -562,10 +643,26 @@ void _whisperWorkerMain(List<Object?> initArgs) {
           reply?.send({'ok': false});
           return;
         }
-        final text = _readNullTerminatedUtf8(resPtr);
+        final rawOutput = _readNullTerminatedUtf8(resPtr);
         freeTextFn(resPtr);
         final detected = _readNullTerminatedUtf8(detectedLangFn(ctx));
-        reply?.send({'ok': true, 'text': text, 'lang': detected});
+        if (usedTimed) {
+          final parsed = parseWhisperTimedSegments(rawOutput);
+          final joined = parsed.map((s) => s.text).join(' ').trim();
+          reply?.send({
+            'ok': true,
+            'text': joined,
+            'timed': rawOutput,
+            'lang': detected,
+          });
+        } else {
+          reply?.send({
+            'ok': true,
+            'text': rawOutput,
+            'timed': '',
+            'lang': detected,
+          });
+        }
       } else if (cmd == 'dispose') {
         if (ctx != nullptr) {
           freeFn(ctx);

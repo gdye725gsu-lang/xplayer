@@ -31,6 +31,14 @@ XPLAYER_WHISPER_API char* xplayer_whisper_transcribe_pcm(
     int32_t translate,
     int32_t n_threads);
 
+XPLAYER_WHISPER_API char* xplayer_whisper_transcribe_timed(
+    void* ctx_ptr,
+    const float* samples,
+    int32_t n_samples,
+    const char* language,
+    int32_t translate,
+    int32_t n_threads);
+
 XPLAYER_WHISPER_API const char* xplayer_whisper_detected_lang(void* ctx_ptr);
 
 XPLAYER_WHISPER_API void xplayer_whisper_free_text(char* text);

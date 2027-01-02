@@ -13,26 +13,51 @@ const double kMiniMargin = 12; // 距屏幕右/下边距
 const double kMiniHeader = 26; // 顶部操作条高(放 X/展开,露出在视频之上)
 
 /// 小窗卡片整体矩形(右上角)。平板/TV(shortestSide>=600)用更大尺寸。
-Rect miniCardRect(Size screen, EdgeInsets padding) {
+/// [videoOnly] 为 true 时(Android 手机版小窗视图)不保留顶部操作条,仅展示纯净直播画面。
+Rect miniCardRect(Size screen, EdgeInsets padding, {bool videoOnly = false}) {
   final isLarge = screen.shortestSide >= 600; // 平板 / TV
   final w = isLarge
       ? (screen.width * 0.34).clamp(320.0, 520.0)
       : (screen.width * 0.46).clamp(200.0, 300.0);
-  final h = w * 9 / 16 + kMiniHeader; // 视频 16:9 + 顶部操作条
+  final headerH = videoOnly ? 0.0 : kMiniHeader;
+  final h = w * 9 / 16 + headerH;
   final left = screen.width - w - kMiniMargin - padding.right;
   final top = kMiniMargin + padding.top; // 右上角
   return Rect.fromLTWH(left, top, w, h);
 }
 
 /// 卡片去掉顶部操作条后的视频子矩形(原生 SurfaceView 置顶渲染于此)。
-Rect miniVideoRect(Size screen, EdgeInsets padding) {
-  final c = miniCardRect(screen, padding);
-  return Rect.fromLTWH(
-    c.left,
-    c.top + kMiniHeader,
-    c.width,
-    c.height - kMiniHeader,
-  );
+Rect miniVideoRect(Size screen, EdgeInsets padding, {bool videoOnly = false}) {
+  final c = miniCardRect(screen, padding, videoOnly: videoOnly);
+  final headerH = videoOnly ? 0.0 : kMiniHeader;
+  return Rect.fromLTWH(c.left, c.top + headerH, c.width, c.height - headerH);
+}
+
+/// 判断当前播放内容是否为可在小窗/画中画展示的直播视频画面(排除点播文件与无视频轨音频流)。
+bool isLiveVideoContent({required String url, required XPlayerValue value}) {
+  if (!value.isInitialized || value.hasError) return false;
+  if (value.size.width <= 0 || value.size.height <= 0) return false;
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return false;
+  final path = (Uri.tryParse(trimmed)?.path ?? trimmed).toLowerCase();
+  const vodFileExts = <String>[
+    '.mp4',
+    '.m4v',
+    '.mkv',
+    '.mov',
+    '.avi',
+    '.webm',
+    '.wmv',
+    '.mp3',
+    '.m4a',
+    '.aac',
+    '.flac',
+    '.wav',
+    '.ogg',
+    '.opus',
+  ];
+  if (vodFileExts.any(path.endsWith)) return false;
+  return true;
 }
 
 /// 跨路由持有播放器 backend,实现返回首页后的小窗续播。
@@ -94,7 +119,10 @@ class MiniPlayerController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void attachFullscreen(
-      XPlayerBackend backend, Channel channel, List<Channel> favorites) {
+    XPlayerBackend backend,
+    Channel channel,
+    List<Channel> favorites,
+  ) {
     _backend = backend;
     _channel = channel;
     _favorites = favorites;
@@ -103,7 +131,10 @@ class MiniPlayerController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void enterMini(
-      XPlayerBackend backend, Channel channel, List<Channel> favorites) {
+    XPlayerBackend backend,
+    Channel channel,
+    List<Channel> favorites,
+  ) {
     _backend = backend;
     _channel = channel;
     _favorites = favorites;

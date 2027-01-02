@@ -1144,4 +1144,77 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get whisperError => 'whisper.cpp recognition unavailable';
+
+  @override
+  String get errorDetails => 'Detailed Info';
+
+  @override
+  String get errorDetailsTitle => 'Playback Error Details';
+
+  @override
+  String get copyErrorDetails => 'Copy Details';
+
+  @override
+  String get errorDetailsCopied => 'Error details copied';
+
+  @override
+  String get errTitlePermissionDenied => 'Permission Denied';
+
+  @override
+  String get errPromptPermissionDenied =>
+      'Access to this stream was denied (HTTP 401/403). Check authorization or region restrictions, then tap Refresh or switch sources.';
+
+  @override
+  String get errTitleSourceExpired => 'Source Expired';
+
+  @override
+  String get errPromptSourceExpired =>
+      'This stream link or access token has expired or is no longer valid. Refresh your playlist or switch to another source.';
+
+  @override
+  String get errTitleUnsupportedMethod => 'Unsupported Request Method';
+
+  @override
+  String get errPromptUnsupportedMethod =>
+      'The server rejected the playback request method or protocol (HTTP 405/501). Tap Refresh or try another source.';
+
+  @override
+  String get errTitleRateLimited => 'Excessive Request Frequency';
+
+  @override
+  String get errPromptRateLimited =>
+      'Too many requests were sent in a short time (HTTP 429). Wait a moment and tap Refresh to try again.';
+
+  @override
+  String get errTitleOriginServer => 'Origin Server Error';
+
+  @override
+  String get errPromptOriginServer =>
+      'The upstream streaming server encountered an error or is temporarily unavailable (HTTP 5xx). Tap Refresh or switch sources.';
+
+  @override
+  String get errTitleTimeoutOrReset => 'Link Timeout or Connection Reset';
+
+  @override
+  String get errPromptTimeoutOrReset =>
+      'The stream link timed out or the connection was reset. Check your network connection and tap Refresh.';
+
+  @override
+  String get errPromptGeneral =>
+      'Unable to play this stream right now. Tap Refresh to reload or view Detailed Info for diagnostics.';
+
+  @override
+  String get errDetailCategory => 'Situation';
+
+  @override
+  String get errDetailHttpStatus => 'HTTP Status';
+
+  @override
+  String get errDetailEngine => 'Player Engine';
+
+  @override
+  String get errDetailFormat => 'Stream Format';
+
+  @override
+  String get errDetailRaw => 'Diagnostic Detail';
 }

@@ -2197,6 +2197,138 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'whisper.cpp recognition unavailable'**
   String get whisperError;
+
+  /// No description provided for @errorDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Detailed Info'**
+  String get errorDetails;
+
+  /// No description provided for @errorDetailsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback Error Details'**
+  String get errorDetailsTitle;
+
+  /// No description provided for @copyErrorDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy Details'**
+  String get copyErrorDetails;
+
+  /// No description provided for @errorDetailsCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Error details copied'**
+  String get errorDetailsCopied;
+
+  /// No description provided for @errTitlePermissionDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission Denied'**
+  String get errTitlePermissionDenied;
+
+  /// No description provided for @errPromptPermissionDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Access to this stream was denied (HTTP 401/403). Check authorization or region restrictions, then tap Refresh or switch sources.'**
+  String get errPromptPermissionDenied;
+
+  /// No description provided for @errTitleSourceExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Source Expired'**
+  String get errTitleSourceExpired;
+
+  /// No description provided for @errPromptSourceExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'This stream link or access token has expired or is no longer valid. Refresh your playlist or switch to another source.'**
+  String get errPromptSourceExpired;
+
+  /// No description provided for @errTitleUnsupportedMethod.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported Request Method'**
+  String get errTitleUnsupportedMethod;
+
+  /// No description provided for @errPromptUnsupportedMethod.
+  ///
+  /// In en, this message translates to:
+  /// **'The server rejected the playback request method or protocol (HTTP 405/501). Tap Refresh or try another source.'**
+  String get errPromptUnsupportedMethod;
+
+  /// No description provided for @errTitleRateLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Excessive Request Frequency'**
+  String get errTitleRateLimited;
+
+  /// No description provided for @errPromptRateLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many requests were sent in a short time (HTTP 429). Wait a moment and tap Refresh to try again.'**
+  String get errPromptRateLimited;
+
+  /// No description provided for @errTitleOriginServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Origin Server Error'**
+  String get errTitleOriginServer;
+
+  /// No description provided for @errPromptOriginServer.
+  ///
+  /// In en, this message translates to:
+  /// **'The upstream streaming server encountered an error or is temporarily unavailable (HTTP 5xx). Tap Refresh or switch sources.'**
+  String get errPromptOriginServer;
+
+  /// No description provided for @errTitleTimeoutOrReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Link Timeout or Connection Reset'**
+  String get errTitleTimeoutOrReset;
+
+  /// No description provided for @errPromptTimeoutOrReset.
+  ///
+  /// In en, this message translates to:
+  /// **'The stream link timed out or the connection was reset. Check your network connection and tap Refresh.'**
+  String get errPromptTimeoutOrReset;
+
+  /// No description provided for @errPromptGeneral.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to play this stream right now. Tap Refresh to reload or view Detailed Info for diagnostics.'**
+  String get errPromptGeneral;
+
+  /// No description provided for @errDetailCategory.
+  ///
+  /// In en, this message translates to:
+  /// **'Situation'**
+  String get errDetailCategory;
+
+  /// No description provided for @errDetailHttpStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'HTTP Status'**
+  String get errDetailHttpStatus;
+
+  /// No description provided for @errDetailEngine.
+  ///
+  /// In en, this message translates to:
+  /// **'Player Engine'**
+  String get errDetailEngine;
+
+  /// No description provided for @errDetailFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'Stream Format'**
+  String get errDetailFormat;
+
+  /// No description provided for @errDetailRaw.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnostic Detail'**
+  String get errDetailRaw;
 }
 
 class _AppLocalizationsDelegate

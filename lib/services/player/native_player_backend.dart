@@ -10,6 +10,9 @@ import 'package:xplayer_player/xplayer_player.dart'
 /// 原生引擎后端:驱动 NativeVideoEngine。视频由底层 SurfaceView 渲染,
 /// buildView 返回透明占位(露出 SurfaceView)。
 class NativePlayerBackend implements XPlayerBackend {
+  NativePlayerBackend({this.weakNetwork = false});
+
+  final bool weakNetwork;
   static const _method = MethodChannel('native_player');
   static const _events = EventChannel('native_player/events');
 
@@ -75,7 +78,7 @@ class NativePlayerBackend implements XPlayerBackend {
   }) async {
     if (_disposed) throw StateError('Playback cancelled');
     final source = PlaybackSource.parse(url, headers: headers);
-    final profile = BufferProfile.forUrl(url);
+    final profile = BufferProfile.forUrl(url, weakNetwork: weakNetwork);
     await _method.invokeMethod('setSurfaceShown', true);
     if (_disposed) throw StateError('Playback cancelled');
     _ready = Completer<void>();
