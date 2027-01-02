@@ -211,7 +211,6 @@ class _PlayerScreenState extends State<PlayerScreen>
       while (_playbackPlan!.current != kind && _playbackPlan!.advance()) {}
       _hasBackend = true;
       _backend.notifier.addListener(_listenToVideoController);
-      _backend.diagnostics?.addListener(_onBackendDiag);
       _playState = PlayState.playing;
       _pauseIntended = false;
       _backend.play();
@@ -242,6 +241,16 @@ class _PlayerScreenState extends State<PlayerScreen>
     SystemChrome.setPreferredOrientations(const []);
     useSurfaceView.addListener(_onRenderModeChanged);
     useNativeEngine.addListener(_onRenderModeChanged);
+    _whisperController.playbackOffsetProvider = () {
+      if (!_hasBackend) return null;
+      final v = _backend.notifier.value;
+      if (!v.isInitialized ||
+          v.duration <= Duration.zero ||
+          v.position <= Duration.zero) {
+        return null;
+      }
+      return v.position;
+    };
     unawaited(_whisperController.loadPreferences());
     if (_playUrl.isNotEmpty) {
       _whisperController.updateStream(
@@ -286,6 +295,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     super.didChangeAppLifecycleState(state);
     if (!_hasBackend || _handedOff) return;
     if (state == AppLifecycleState.resumed) {
+      _whisperController.resumeAfterBackground();
       if (_resumeAfterBg) {
         _resumeAfterBg = false;
         _pauseIntended = false;
@@ -294,6 +304,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     } else if (pausePlaybackWhenHidden(_playbackPlatform) &&
         (state == AppLifecycleState.paused ||
             state == AppLifecycleState.hidden)) {
+      _whisperController.pauseForBackground();
       if (_backend.notifier.value.isPlaying) {
         _resumeAfterBg = true;
         _pauseIntended = true;
@@ -316,7 +327,6 @@ class _PlayerScreenState extends State<PlayerScreen>
     _numberTimer?.cancel();
     if (_hasBackend) {
       _backend.notifier.removeListener(_listenToVideoController);
-      _backend.diagnostics?.removeListener(_onBackendDiag);
     }
     useSurfaceView.removeListener(_onRenderModeChanged);
     useNativeEngine.removeListener(_onRenderModeChanged);
@@ -324,6 +334,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _focusNode.dispose();
     _infoScroll.dispose();
     _infoFocus.dispose();
+    _whisperController.playbackOffsetProvider = null;
     if (_ownsWhisperController) {
       _whisperController.dispose();
     }
@@ -387,7 +398,6 @@ class _PlayerScreenState extends State<PlayerScreen>
       final previous = _backend;
       _hasBackend = false;
       previous.notifier.removeListener(_listenToVideoController);
-      previous.diagnostics?.removeListener(_onBackendDiag);
       _pendingRelease = _releaseBackend(previous);
     }
     setState(() => _playState = PlayState.loading);
@@ -419,7 +429,6 @@ class _PlayerScreenState extends State<PlayerScreen>
       ).attachFullscreen(_backend, _channel, widget.favoriteChannels);
 
       _backend.notifier.addListener(_listenToVideoController);
-      _backend.diagnostics?.addListener(_onBackendDiag);
 
       final source = _playSource;
       _whisperController.updateStream(
@@ -581,15 +590,6 @@ class _PlayerScreenState extends State<PlayerScreen>
         _playState = PlayState.failed;
       });
     }
-  }
-
-  void _onBackendDiag() {
-    if (!_hasBackend) return;
-    final diag = _backend.diagnostics;
-    if (diag == null || !mounted) return;
-    setState(() {
-      _streamInfo = {..._streamInfo, ...diag.value};
-    });
   }
 
   void _updateWakelock(bool on) {
@@ -1864,27 +1864,27 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Widget _buildWhisperSubtitleOverlay() {
-    return ListenableBuilder(
-      listenable: _whisperController,
-      builder: (context, _) {
-        if (!_whisperController.isEnabled) {
-          return const SizedBox.shrink();
-        }
-        final l = AppLocalizations.of(context)!;
-        final caption = _whisperController.currentCaption;
-        final downloading = _whisperController.isDownloadingModel;
-        final pct = (_whisperController.downloadProgress * 100).round();
-        final statusText = downloading
-            ? '${l.whisperDownloading} $pct%'
-            : _whisperController.hasError
-            ? l.whisperError
-            : '${l.whisperListening} · ${_whisperController.activeLanguageBadge}';
+    return Positioned(
+      left: 24,
+      right: 24,
+      bottom: 26,
+      child: ListenableBuilder(
+        listenable: _whisperController,
+        builder: (context, _) {
+          if (!_whisperController.isEnabled) {
+            return const SizedBox.shrink();
+          }
+          final l = AppLocalizations.of(context)!;
+          final caption = _whisperController.currentCaption;
+          final downloading = _whisperController.isDownloadingModel;
+          final pct = (_whisperController.downloadProgress * 100).round();
+          final statusText = downloading
+              ? '${l.whisperDownloading} $pct%'
+              : _whisperController.hasError
+              ? l.whisperError
+              : '${l.whisperListening} · ${_whisperController.activeLanguageBadge}';
 
-        return Positioned(
-          left: 24,
-          right: 24,
-          bottom: 26,
-          child: SafeArea(
+          return SafeArea(
             top: false,
             child: Center(
               child: ConstrainedBox(
@@ -1973,9 +1973,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ),
               ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 

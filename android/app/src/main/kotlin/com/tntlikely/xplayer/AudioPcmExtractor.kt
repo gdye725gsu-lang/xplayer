@@ -20,7 +20,8 @@ object AudioPcmExtractor {
     fun extractPcm16kMono(
         url: String,
         headers: Map<String, String>?,
-        durationMs: Int
+        durationMs: Int,
+        startOffsetMs: Long = 0L
     ): ByteArray {
         if (url.isBlank()) return ByteArray(0)
         val maxDurationUs = durationMs.coerceIn(1000, 12000) * 1000L
@@ -35,8 +36,20 @@ object AudioPcmExtractor {
 
         try {
             extractor = MediaExtractor()
+            val effectiveHeaders = HashMap<String, String>()
             if (!headers.isNullOrEmpty()) {
-                extractor.setDataSource(url, headers)
+                effectiveHeaders.putAll(headers)
+            }
+            if (url.startsWith("http://", ignoreCase = true) ||
+                url.startsWith("https://", ignoreCase = true)
+            ) {
+                val hasUa = effectiveHeaders.keys.any { it.equals("User-Agent", ignoreCase = true) }
+                if (!hasUa) {
+                    effectiveHeaders["User-Agent"] = "XPlayer/2.8.4"
+                }
+                extractor.setDataSource(url, effectiveHeaders)
+            } else if (effectiveHeaders.isNotEmpty()) {
+                extractor.setDataSource(url, effectiveHeaders)
             } else {
                 extractor.setDataSource(url)
             }
@@ -57,6 +70,11 @@ object AudioPcmExtractor {
             }
 
             extractor.selectTrack(audioTrackIndex)
+            if (startOffsetMs > 0L) {
+                try {
+                    extractor.seekTo(startOffsetMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                } catch (_: Exception) {}
+            }
             val mime = trackFormat.getString(MediaFormat.KEY_MIME) ?: return ByteArray(0)
             if (trackFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                 sourceRate = trackFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)

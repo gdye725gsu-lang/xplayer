@@ -19,20 +19,21 @@ class WhisperLanguageOption {
   });
 }
 
-typedef WhisperSamplerFn =
-    Future<Float32List> Function(String streamUrl, Map<String, String> headers);
+typedef WhisperSamplerFn = Future<Float32List> Function(
+  String streamUrl,
+  Map<String, String> headers,
+);
 
-typedef WhisperTranscribeFn =
-    Future<WhisperTranscriptionResult?> Function({
-      required Float32List samples,
-      required String language,
-      required bool translateToEnglish,
-      required String modelId,
-      required String serverUrl,
-    });
+typedef WhisperTranscribeFn = Future<WhisperTranscriptionResult?> Function({
+  required Float32List samples,
+  required String language,
+  required bool translateToEnglish,
+  required String modelId,
+  required String serverUrl,
+});
 
 /// Manages live `ggml-org/whisper.cpp` voice-to-text state, GGML model readiness,
-/// start/stop lifecycle, and instant language switching inside the player.
+/// start/stop lifecycle, background suspension, and instant language switching.
 class WhisperController extends ChangeNotifier {
   static const String _prefLangKey = 'whisper_cpp_lang';
   static const String _prefTranslateKey = 'whisper_cpp_translate_en';
@@ -51,12 +52,36 @@ class WhisperController extends ChangeNotifier {
     WhisperLanguageOption(code: 'ru', badge: 'RU', nativeLabel: 'Русский'),
   ];
 
+  static final RegExp _nonSpeechBracketPattern = RegExp(
+    r'(\[(?:blank_audio|music|applause|laughter|silence|noise|inaudible|speaking[^\]]*|sound[^\]]*)\])'
+    r'|(\((?:music|applause|laughter|silence|noise|inaudible|speaking[^\)]*)\))'
+    r'|[♪♫]+',
+    caseSensitive: false,
+  );
+
+  /// Strips non-speech Whisper artifacts (`[BLANK_AUDIO]`, `(music)`, `♪`) so
+  /// only genuine spoken words are displayed in the live subtitle overlay.
+  static String cleanRecognizedSpeech(String raw) {
+    if (raw.isEmpty) return '';
+    final stripped = raw
+        .replaceAll(_nonSpeechBracketPattern, ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (stripped.isEmpty) return '';
+    // Ignore pure punctuation / ellipsis hallucinations on background hum.
+    if (RegExp(r'^[.\-_,!?;:…~·]+$').hasMatch(stripped)) {
+      return '';
+    }
+    return stripped;
+  }
+
   final WhisperModelManager modelManager;
   final WhisperAudioSampler audioSampler;
   final WhisperEngine engine;
   final WhisperSamplerFn? samplerOverride;
   final WhisperTranscribeFn? transcribeOverride;
   final Duration loopInterval;
+  Duration? Function()? playbackOffsetProvider;
 
   WhisperController({
     WhisperModelManager? modelManager,
@@ -64,17 +89,19 @@ class WhisperController extends ChangeNotifier {
     WhisperEngine? engine,
     this.samplerOverride,
     this.transcribeOverride,
-    this.loopInterval = const Duration(milliseconds: 650),
+    this.playbackOffsetProvider,
+    this.loopInterval = const Duration(milliseconds: 500),
   }) : modelManager = modelManager ?? WhisperModelManager(),
        audioSampler = audioSampler ?? WhisperAudioSampler(),
        engine = engine ?? WhisperEngine();
 
   bool _isEnabled = false;
+  bool _suspendedForBackground = false;
   bool _isDownloadingModel = false;
   double _downloadProgress = 0.0;
   bool _isTranscribing = false;
   bool _modelDownloaded = false;
-  String _language = 'en';
+  String _language = 'auto';
   bool _translateToEnglish = false;
   String _modelId = 'tiny';
   String _serverUrl = '';
@@ -132,13 +159,13 @@ class WhisperController extends ChangeNotifier {
         .where((opt) => opt.code == _language)
         .firstOrNull;
     final base = match?.badge ?? _language.toUpperCase();
-    if (_language == 'auto' && _detectedLanguage.isNotEmpty) {
-      return '$base·${_detectedLanguage.toUpperCase()}';
-    }
+    final withDetected = (_language == 'auto' && _detectedLanguage.isNotEmpty)
+        ? '$base·${_detectedLanguage.toUpperCase()}'
+        : base;
     if (_translateToEnglish && _language != 'en') {
-      return '$base→EN';
+      return '$withDetected→EN';
     }
-    return base;
+    return withDetected;
   }
 
   Future<void> loadPreferences() async {
@@ -177,6 +204,7 @@ class WhisperController extends ChangeNotifier {
     Map<String, String> headers = const {},
   }) async {
     _cancelPendingDelay();
+    _suspendedForBackground = false;
     _streamUrl = streamUrl;
     _headers = Map<String, String>.from(headers);
     _isEnabled = true;
@@ -192,6 +220,7 @@ class WhisperController extends ChangeNotifier {
 
   Future<void> stop() async {
     ++_sessionGeneration;
+    _suspendedForBackground = false;
     _isEnabled = false;
     _cancelPendingDelay();
     _isDownloadingModel = false;
@@ -202,6 +231,24 @@ class WhisperController extends ChangeNotifier {
     _notifySafely();
   }
 
+  void pauseForBackground() {
+    if (!_isEnabled || _suspendedForBackground) return;
+    _suspendedForBackground = true;
+    ++_sessionGeneration;
+    _cancelPendingDelay();
+    _isTranscribing = false;
+    _notifySafely();
+  }
+
+  void resumeAfterBackground() {
+    if (!_isEnabled || !_suspendedForBackground) return;
+    _suspendedForBackground = false;
+    _hasError = false;
+    final gen = ++_sessionGeneration;
+    _notifySafely();
+    unawaited(_runSessionLoop(gen));
+  }
+
   void updateStream({
     required String streamUrl,
     Map<String, String> headers = const {},
@@ -210,7 +257,7 @@ class WhisperController extends ChangeNotifier {
     _streamUrl = streamUrl;
     _headers = Map<String, String>.from(headers);
     audioSampler.resetSession();
-    if (_isEnabled) {
+    if (_isEnabled && !_suspendedForBackground) {
       _cancelPendingDelay();
       _currentCaption = '';
       _detectedLanguage = '';
@@ -232,7 +279,7 @@ class WhisperController extends ChangeNotifier {
       await prefs.setString(_prefLangKey, newLanguage);
     } catch (_) {}
 
-    if (_isEnabled) {
+    if (_isEnabled && !_suspendedForBackground) {
       _cancelPendingDelay();
       _currentCaption = '';
       final gen = ++_sessionGeneration;
@@ -251,7 +298,7 @@ class WhisperController extends ChangeNotifier {
       await prefs.setBool(_prefTranslateKey, value);
     } catch (_) {}
 
-    if (_isEnabled) {
+    if (_isEnabled && !_suspendedForBackground) {
       _cancelPendingDelay();
       _currentCaption = '';
       final gen = ++_sessionGeneration;
@@ -272,7 +319,7 @@ class WhisperController extends ChangeNotifier {
       await prefs.setString(_prefModelKey, newModelId);
     } catch (_) {}
 
-    if (_isEnabled) {
+    if (_isEnabled && !_suspendedForBackground) {
       _cancelPendingDelay();
       _currentCaption = '';
       final gen = ++_sessionGeneration;
@@ -321,44 +368,89 @@ class WhisperController extends ChangeNotifier {
     }
   }
 
-  Future<void> _runSessionLoop(int gen) async {
-    String? modelPath;
-    if (transcribeOverride == null && _serverUrl.trim().isEmpty) {
-      final alreadyReady = await modelManager.isModelDownloaded(_modelId);
-      if (gen != _sessionGeneration || !_isEnabled || _disposed) return;
-      if (!alreadyReady) {
-        _isDownloadingModel = true;
-        _downloadProgress = 0.0;
+  Future<String?> _prepareValidatedModelPath(
+    int gen, {
+    bool forceRedownload = false,
+  }) async {
+    final targetModel = _modelId;
+    if (forceRedownload) {
+      await engine.resetLoadedModel();
+      await modelManager.invalidateModel(targetModel);
+      _modelDownloaded = false;
+    }
+    final alreadyReady =
+        !forceRedownload && await modelManager.isModelDownloaded(targetModel);
+    if (gen != _sessionGeneration || !_isEnabled || _disposed) return null;
+    if (!alreadyReady) {
+      _isDownloadingModel = true;
+      _downloadProgress = 0.0;
+      _notifySafely();
+    }
+    try {
+      final path = await modelManager.ensureModelDownloaded(
+        targetModel,
+        onProgress: (p) {
+          if (gen == _sessionGeneration && !_disposed) {
+            _downloadProgress = p;
+            _notifySafely();
+          }
+        },
+        isCancelled: () =>
+            _disposed || !_isEnabled || gen != _sessionGeneration,
+      );
+      _modelDownloaded = true;
+      if (gen == _sessionGeneration && !_disposed) {
+        _isDownloadingModel = false;
         _notifySafely();
       }
-      try {
-        modelPath = await modelManager.ensureModelDownloaded(
-          _modelId,
-          onProgress: (p) {
-            if (gen == _sessionGeneration && !_disposed) {
-              _downloadProgress = p;
-              _notifySafely();
-            }
-          },
-          isCancelled: () =>
-              _disposed || !_isEnabled || gen != _sessionGeneration,
-        );
-        _modelDownloaded = true;
-      } catch (_) {
-        if (gen == _sessionGeneration && !_disposed) {
-          _isDownloadingModel = false;
-          _hasError = true;
-          _notifySafely();
-        }
+      return path;
+    } catch (_) {
+      if (gen == _sessionGeneration && !_disposed) {
+        _isDownloadingModel = false;
+        _hasError = true;
+        _notifySafely();
+      }
+      return null;
+    }
+  }
+
+  Future<void> _runSessionLoop(int gen) async {
+    String? modelPath;
+    final usesLocalModel =
+        transcribeOverride == null && _serverUrl.trim().isEmpty;
+    if (usesLocalModel) {
+      modelPath = await _prepareValidatedModelPath(gen);
+      if (modelPath == null ||
+          gen != _sessionGeneration ||
+          !_isEnabled ||
+          _disposed) {
         return;
       }
-      if (gen != _sessionGeneration || !_isEnabled || _disposed) return;
-      _isDownloadingModel = false;
-      _notifySafely();
+      // Pre-warm native whisper.cpp model context immediately on launch; if a
+      // cached file is corrupt on disk, self-heal once by re-downloading.
+      if (WhisperEngine.isNativeLibraryAvailable) {
+        final loaded = await engine.loadModel(modelPath);
+        if (gen != _sessionGeneration || !_isEnabled || _disposed) return;
+        if (!loaded) {
+          modelPath = await _prepareValidatedModelPath(
+            gen,
+            forceRedownload: true,
+          );
+          if (modelPath == null ||
+              gen != _sessionGeneration ||
+              !_isEnabled ||
+              _disposed) {
+            return;
+          }
+        }
+      }
     }
 
     var consecutiveFailures = 0;
-    while (!_disposed && _isEnabled && gen == _sessionGeneration) {
+    while (!_disposed &&
+        _isEnabled &&
+        !_suspendedForBackground &&
+        gen == _sessionGeneration) {
       if (_streamUrl.trim().isEmpty) {
         await _cancellableDelay(const Duration(seconds: 1));
         continue;
@@ -368,11 +460,13 @@ class WhisperController extends ChangeNotifier {
       _notifySafely();
 
       try {
+        final offset = playbackOffsetProvider?.call();
         final samples = samplerOverride != null
             ? await samplerOverride!(_streamUrl, _headers)
             : await audioSampler.sampleStreamWindow(
                 _streamUrl,
                 headers: _headers,
+                startOffset: offset,
               );
         if (_disposed || !_isEnabled || gen != _sessionGeneration) return;
 
@@ -384,6 +478,18 @@ class WhisperController extends ChangeNotifier {
           _isTranscribing = false;
           _notifySafely();
           await _cancellableDelay(const Duration(seconds: 2));
+          continue;
+        }
+
+        // Audio capture succeeded; if this window is pure silence and no test
+        // override is injected, skip wasted CPU inference cleanly.
+        if (transcribeOverride == null &&
+            !WhisperAudioSampler.hasAudibleSpeechEnergy(samples)) {
+          consecutiveFailures = 0;
+          _hasError = false;
+          _isTranscribing = false;
+          _notifySafely();
+          await _cancellableDelay(loopInterval);
           continue;
         }
 
@@ -422,7 +528,7 @@ class WhisperController extends ChangeNotifier {
           if (res.detectedLanguage.isNotEmpty) {
             _detectedLanguage = res.detectedLanguage;
           }
-          final cleaned = res.text.trim();
+          final cleaned = cleanRecognizedSpeech(res.text);
           if (cleaned.isNotEmpty) {
             _currentCaption = cleaned;
           }

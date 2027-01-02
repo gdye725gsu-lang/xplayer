@@ -1,4 +1,4 @@
-/// 编译期构建开关。
+/// 编译期构建开关与全局版本常量。
 ///
 /// [kStoreBuild]:应用商店(App Store / Google Play)构建。
 /// 为通过审核,商店包做成「纯播放器」—— 不内置任何直播源:
@@ -8,4 +8,11 @@
 ///
 /// 开启方式(CI 里):`flutter build ... --dart-define=STORE_BUILD=true`。
 /// 默认 false —— GitHub 直接下载的包(侧载)保留内置源,体验不变。
-const bool kStoreBuild = bool.fromEnvironment('STORE_BUILD', defaultValue: false);
+const bool kStoreBuild = bool.fromEnvironment(
+  'STORE_BUILD',
+  defaultValue: false,
+);
+
+/// 统一的应用 HTTP User-Agent 标识。
+const String kAppVersion = '2.8.4';
+const String kAppUserAgent = 'XPlayer/$kAppVersion';

@@ -166,7 +166,7 @@ typedef HANDLE pthread_t;
 typedef DWORD thread_ret_t;
 static int pthread_create(pthread_t * out, void * unused, thread_ret_t(*func)(void *), void * arg) {
     (void) unused;
-    HANDLE handle = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE) func, arg, 0, NULL);
+    HANDLE handle = CreateThread(NULL, 4 * 1024 * 1024, (LPTHREAD_START_ROUTINE) func, arg, 0, NULL);
     if (handle == NULL)
     {
         return EAGAIN;
@@ -481,7 +481,25 @@ typedef pthread_mutex_t    ggml_mutex_t;
 #define ggml_cond_wait(c, m)   pthread_cond_wait(c, m)
 #define ggml_cond_broadcast(c) pthread_cond_broadcast(c)
 
-#define ggml_thread_create pthread_create
+static inline int ggml_pthread_create_with_stack(
+    pthread_t * thread,
+    const pthread_attr_t * attr,
+    void * (*start_routine)(void *),
+    void * arg) {
+    if (attr != NULL) {
+        return pthread_create(thread, attr, start_routine, arg);
+    }
+    pthread_attr_t custom_attr;
+    if (pthread_attr_init(&custom_attr) != 0) {
+        return pthread_create(thread, NULL, start_routine, arg);
+    }
+    (void) pthread_attr_setstacksize(&custom_attr, 4 * 1024 * 1024);
+    const int rc = pthread_create(thread, &custom_attr, start_routine, arg);
+    pthread_attr_destroy(&custom_attr);
+    return rc;
+}
+
+#define ggml_thread_create ggml_pthread_create_with_stack
 #define ggml_thread_join   pthread_join
 
 #endif

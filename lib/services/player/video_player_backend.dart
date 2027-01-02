@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
@@ -13,6 +14,7 @@ class VideoPlayerBackend implements XPlayerBackend {
   final _notifier = ValueNotifier(const XPlayerValue());
   Future<void>? _releasing;
   int _generation = 0;
+  bool _disposed = false;
 
   @override
   ValueListenable<XPlayerValue> get notifier => _notifier;
@@ -22,19 +24,22 @@ class VideoPlayerBackend implements XPlayerBackend {
 
   @override
   Future<List<AudioTrack>> getAudioTracks() async {
+    if (_disposed) return [];
     final c = _controller.value;
     if (c == null) return [];
     try {
       final tracks = await c.getAudioTracks();
       return tracks
-          .map((t) => AudioTrack(
-                id: t.id,
-                label: t.label,
-                language: t.language,
-                codec: t.codec,
-                channels: t.channelCount,
-                isSelected: t.isSelected,
-              ))
+          .map(
+            (t) => AudioTrack(
+              id: t.id,
+              label: t.label,
+              language: t.language,
+              codec: t.codec,
+              channels: t.channelCount,
+              isSelected: t.isSelected,
+            ),
+          )
           .toList();
     } catch (_) {
       return [];
@@ -42,8 +47,10 @@ class VideoPlayerBackend implements XPlayerBackend {
   }
 
   @override
-  Future<void> selectAudioTrack(String id) async =>
-      _controller.value?.selectAudioTrack(id);
+  Future<void> selectAudioTrack(String id) async {
+    if (_disposed) return;
+    await _controller.value?.selectAudioTrack(id);
+  }
 
   @override
   Future<void> setSurfaceBounds(Rect? rect, double devicePixelRatio) async {
@@ -55,7 +62,9 @@ class VideoPlayerBackend implements XPlayerBackend {
     String url, {
     Map<String, String> headers = const {},
   }) async {
+    if (_disposed) throw StateError('Playback cancelled');
     await _detachCurrentController();
+    if (_disposed) throw StateError('Playback cancelled');
     final gen = ++_generation;
     // Android:强制 textureView。原因有二:① 清晰度走原生引擎(NativePlayerBackend),
     // video_player 仅作降级,纹理最稳;② 全局透明(原生 hole-punch 所需)下,
@@ -76,20 +85,21 @@ class VideoPlayerBackend implements XPlayerBackend {
           : VideoViewType.textureView,
       videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
     );
-    if (gen != _generation) {
+    if (_disposed || gen != _generation) {
       await c.dispose();
       throw StateError('Playback cancelled');
     }
     _controller.value = c;
     c.addListener(_onChanged);
     await c.initialize();
-    if (gen != _generation || _controller.value != c) {
+    if (_disposed || gen != _generation || _controller.value != c) {
       throw StateError('Playback cancelled');
     }
     _onChanged();
   }
 
   void _onChanged() {
+    if (_disposed) return;
     final c = _controller.value;
     if (c == null) return;
     final v = c.value;
@@ -106,12 +116,22 @@ class VideoPlayerBackend implements XPlayerBackend {
   }
 
   @override
-  Future<void> play() async => _controller.value?.play();
+  Future<void> play() async {
+    if (_disposed) return;
+    await _controller.value?.play();
+  }
+
   @override
-  Future<void> pause() async => _controller.value?.pause();
+  Future<void> pause() async {
+    if (_disposed) return;
+    await _controller.value?.pause();
+  }
+
   @override
-  Future<void> seekTo(Duration position) async =>
-      _controller.value?.seekTo(position);
+  Future<void> seekTo(Duration position) async {
+    if (_disposed) return;
+    await _controller.value?.seekTo(position);
+  }
 
   Future<void> _detachCurrentController() {
     final c = _controller.value;
@@ -123,14 +143,22 @@ class VideoPlayerBackend implements XPlayerBackend {
     final release = _releasing = c.dispose().whenComplete(() {
       _releasing = null;
     });
-    _notifier.value = const XPlayerValue();
+    if (!_disposed) {
+      _notifier.value = const XPlayerValue();
+    }
     return release;
   }
 
+  Future<void>? _disposal;
+
   @override
-  Future<void> dispose() {
+  Future<void> dispose() => _disposal ??= _dispose();
+
+  Future<void> _dispose() {
     _generation++;
-    return _detachCurrentController();
+    final release = _detachCurrentController();
+    _disposed = true;
+    return release;
   }
 
   @override

@@ -584,7 +584,7 @@ class _PlayerActionsWidgetState extends State<PlayerActionsWidget> {
               ? AppTokens.brand
               : Colors.white,
           label:
-              '${l.whisperAction} · ${widget.whisperController?.activeLanguageBadge ?? "EN"}',
+              '${l.whisperAction} · ${widget.whisperController?.activeLanguageBadge ?? "AUTO"}',
           tooltipMessage: l.whisperLanguage,
           onPressed: () => widget.showWhisperSettings?.call(),
         ),

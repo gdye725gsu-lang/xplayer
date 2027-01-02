@@ -438,6 +438,13 @@ jobs:
       - name: Build macOS (release)
         run: flutter build macos --release
 
+      - name: Ad-hoc codesign macOS .app bundle (including embedded frameworks)
+        run: |
+          set -euo pipefail
+          APP_PATH=$(ls -d build/macos/Build/Products/Release/*.app | head -n 1)
+          codesign --force --deep --sign - "$APP_PATH"
+          codesign --verify --deep "$APP_PATH"
+
       - name: Package macOS .app to zip (unsigned)
         run: |
           set -euo pipefail
@@ -452,9 +459,9 @@ jobs:
           VOLUME_NAME="xplayer"
           DMG_PATH="xplayer-macos.dmg"
           [ -f "$DMG_PATH" ] && rm -f "$DMG_PATH"
-          # 创建临时目录以生成 DMG 内容
+          # 创建临时目录以生成 DMG 内容（用 ditto 保留 Framework 版本符号链接与签名）
           TMPDIR=$(mktemp -d)
-          cp -R "$APP_PATH" "$TMPDIR/"
+          ditto "$APP_PATH" "$TMPDIR/$(basename "$APP_PATH")"
           hdiutil create -volname "$VOLUME_NAME" -srcfolder "$TMPDIR" -ov -format UDZO "$DMG_PATH"
           rm -rf "$TMPDIR"
 
