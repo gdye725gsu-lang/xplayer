@@ -117,6 +117,10 @@ class WhisperController extends ChangeNotifier {
     r'''^[\s.,!?;:'"“”‘’()\[\]{}…—–\-·、，。！？；：]+|[\s.,!?;:'"“”‘’()\[\]{}…—–\-·、，。！？；：]+$''',
   );
 
+  static final RegExp _leadingPunct = RegExp(
+    r'''^[\s.,!?;:'"“”‘’()\[\]{}…—–\-·、，。！？；：]+''',
+  );
+
   static final RegExp _cjkOrAlphaNum = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
   /// Strips non-speech Whisper artifacts (`[BLANK_AUDIO]`, `(music)`, `♪`) so
@@ -193,7 +197,7 @@ class WhisperController extends ChangeNotifier {
           return curWords
               .sublist(k)
               .join(' ')
-              .replaceFirst(_wordEdgePunct, '')
+              .replaceFirst(_leadingPunct, '')
               .trim();
         }
       }
@@ -229,7 +233,7 @@ class WhisperController extends ChangeNotifier {
         }
         final remaining = String.fromCharCodes(
           curRunes.sublist(cutRuneIdx),
-        ).replaceFirst(_wordEdgePunct, '').trim();
+        ).replaceFirst(_leadingPunct, '').trim();
         return remaining;
       }
     }

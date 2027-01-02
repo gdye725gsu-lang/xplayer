@@ -353,66 +353,69 @@ void main() {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         final mini = MiniPlayerController();
         final backend = _FakeLiveBackend();
-        addTearDown(() async {
-          debugDefaultTargetPlatformOverride = null;
+        try {
+          mini.enterMini(
+            backend,
+            Channel(
+              id: 'live1',
+              name: 'Live One',
+              source: [
+                Source(
+                  title: 'Live',
+                  link: 'https://example.com/live.m3u8',
+                  groupTitle: 'News',
+                  attributes: const {},
+                  duration: -1,
+                ),
+              ],
+            ),
+            const [],
+          );
+
+          await tester.pumpWidget(
+            _wrapWithL10n(
+              globalProvider: _FakeGlobalProvider(tv: false, mobile: true),
+              miniController: mini,
+              child: const MiniPlayerOverlay(),
+            ),
+          );
+          await tester.pump();
+
+          expect(
+            find.byKey(const ValueKey('live_video_surface')),
+            findsOneWidget,
+          );
+          expect(find.byIcon(Icons.open_in_full), findsNothing);
+          expect(find.byIcon(Icons.close), findsNothing);
+
+          const screen = Size(400, 800);
+          final card = miniCardRect(screen, EdgeInsets.zero, videoOnly: true);
+          final video = miniVideoRect(screen, EdgeInsets.zero, videoOnly: true);
+          expect(card, equals(video));
+          expect(card.height, closeTo(card.width * 9 / 16, 0.001));
+
+          // Eligibility helper allows live streams with video and rejects VOD files.
+          expect(
+            isLiveVideoContent(
+              url: 'https://example.com/live.m3u8',
+              value: backend.notifier.value,
+            ),
+            isTrue,
+          );
+          expect(
+            isLiveVideoContent(
+              url: 'https://example.com/movie.mp4',
+              value: backend.notifier.value,
+            ),
+            isFalse,
+          );
+
           await mini.close();
-        });
-
-        mini.enterMini(
-          backend,
-          Channel(
-            id: 'live1',
-            name: 'Live One',
-            source: [
-              Source(
-                title: 'Live',
-                link: 'https://example.com/live.m3u8',
-                groupTitle: 'News',
-                attributes: const {},
-                duration: -1,
-              ),
-            ],
-          ),
-          const [],
-        );
-
-        await tester.pumpWidget(
-          _wrapWithL10n(
-            globalProvider: _FakeGlobalProvider(tv: false, mobile: true),
-            miniController: mini,
-            child: const MiniPlayerOverlay(),
-          ),
-        );
-        await tester.pump();
-
-        expect(
-          find.byKey(const ValueKey('live_video_surface')),
-          findsOneWidget,
-        );
-        expect(find.byIcon(Icons.open_in_full), findsNothing);
-        expect(find.byIcon(Icons.close), findsNothing);
-
-        final screen = const Size(400, 800);
-        final card = miniCardRect(screen, EdgeInsets.zero, videoOnly: true);
-        final video = miniVideoRect(screen, EdgeInsets.zero, videoOnly: true);
-        expect(card, equals(video));
-        expect(card.height, closeTo(card.width * 9 / 16, 0.001));
-
-        // Eligibility helper allows live streams with video and rejects VOD files.
-        expect(
-          isLiveVideoContent(
-            url: 'https://example.com/live.m3u8',
-            value: backend.notifier.value,
-          ),
-          isTrue,
-        );
-        expect(
-          isLiveVideoContent(
-            url: 'https://example.com/movie.mp4',
-            value: backend.notifier.value,
-          ),
-          isFalse,
-        );
+          await tester.pumpWidget(const SizedBox.shrink());
+        } finally {
+          mini.dispose();
+          debugDefaultTargetPlatformOverride = null;
+        }
       },
     );
   });

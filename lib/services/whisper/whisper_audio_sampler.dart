@@ -72,7 +72,9 @@ class WhisperAudioSampler {
       }
       final frameRms = math.sqrt(frameSumSq / len);
       if (frameRms >= 0.00032 && framePeak >= 0.0012) {
-        activeFramePeaks.add(framePeak);
+        // Cap ultra-high-crest single-sample clicks by 3.2 * frameRms so
+        // isolated click transients cannot suppress speech gain estimation.
+        activeFramePeaks.add(math.min(framePeak, frameRms * 3.2));
       }
     }
 
@@ -80,7 +82,7 @@ class WhisperAudioSampler {
     double gain = 1.0;
     if (activeFramePeaks.isNotEmpty) {
       activeFramePeaks.sort();
-      final pIdx = ((activeFramePeaks.length - 1) * 0.90).round();
+      final pIdx = ((activeFramePeaks.length - 1) * 0.75).floor();
       final refPeak = activeFramePeaks[pIdx];
       if (refPeak > 1e-6) {
         gain = (0.78 / refPeak).clamp(1.0, 16.0);
