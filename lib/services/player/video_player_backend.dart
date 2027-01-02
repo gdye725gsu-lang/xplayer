@@ -149,18 +149,16 @@ class VideoPlayerBackend implements XPlayerBackend {
     return release;
   }
 
+  Future<void>? _disposal;
+
   @override
-  Future<void> dispose() async {
-    if (_disposed) return _releasing ?? Future<void>.value();
+  Future<void> dispose() => _disposal ??= _dispose();
+
+  Future<void> _dispose() {
     _generation++;
     final release = _detachCurrentController();
     _disposed = true;
-    try {
-      await release;
-    } finally {
-      _controller.dispose();
-      _notifier.dispose();
-    }
+    return release;
   }
 
   @override

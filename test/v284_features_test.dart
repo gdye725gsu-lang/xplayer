@@ -18,8 +18,16 @@ import 'package:xplayer/utils/player_settings.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  HttpOverrides? previousHttpOverrides;
+
   setUp(() {
+    previousHttpOverrides = HttpOverrides.current;
+    HttpOverrides.global = null;
     SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
+  tearDown(() {
+    HttpOverrides.global = previousHttpOverrides;
   });
 
   group('v2.8.4 speech-to-text crash & recognition fixes', () {
